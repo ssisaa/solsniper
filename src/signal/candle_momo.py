@@ -69,6 +69,7 @@ NO_ROUTE = ("graduated", "not_on_curve", "not_sol_quote")
 # Candles' Mixed feed boards, in turn order (user 2026-11-16: Graduated removed, Trending added in its place).
 # New / Movers URLs come from mayhem2.MIXED_BOARDS; Trending is Candles' own. Mayhem2's Mixed feed is not changed.
 CANDLE_MIXED_GROUPS = ("new", "movers", "trending")
+BOARD_FEEDS = ("mixed", "trending")     # feeds read from pump's New / Movers / Trending boards
 TRENDING_URL = ("https://advanced-indexer.pump.fun/boards/trending?tier=web&surface=TRENDING&platform=WEB&limit=150"
                 "&chains=solana&offset=0&ranking=social&window=1h&hot=label&includeFollowedHolders=true"
                 "&followedHoldersLimit=5")
@@ -357,7 +358,7 @@ class CandleMomo:
                 if not self.cfg.enabled:
                     continue
                 rows: List[Dict[str, Any]] = []
-                if self.follow() == "mixed" and not self.support_source():
+                if self.follow() in BOARD_FEEDS and not self.support_source():
                     rows = await self._mixed_boards()
                     self.board, self.board_at = rows, time.time()
                 elif self.follow() == "mayhem_board":
@@ -392,6 +393,10 @@ class CandleMomo:
             return str(getattr(get_config(), "filter_mode", "") or "")
         except Exception:
             return ""
+
+    def _groups(self) -> Tuple[str, ...]:
+        """Boards the Mixed-style feed takes turns on: Trending only for the Trending feed (user 2026-11-27)."""
+        return ("trending",) if self.follow() == "trending" else CANDLE_MIXED_GROUPS
 
     def follow(self) -> str:
         """Candles' own feed: the Source Sequence board step, else the Feed checkbox."""
@@ -736,7 +741,7 @@ class CandleMomo:
         else reads them here (New every 2 s, Movers / Graduated every 4 s). Rows carry _grp and _age."""
         from src.data.fast_get import mayhem2_get
         from src.signal.mayhem2 import MIXED_BOARDS
-        MIXED_GROUPS = CANDLE_MIXED_GROUPS
+        MIXED_GROUPS = self._groups()
         now = time.time()
         try:
             from src.signal.mayhem2 import get_engine as _m2
@@ -775,7 +780,7 @@ class CandleMomo:
         """Solana coins whose mint starts or ends with 'pump', New only under max age, a Mayhem coin only while
         active, not blacklisted / unusable / already traded (unless Reuse coin); youngest first in each board."""
         from src.signal.mayhem2 import YOUNG_S
-        MIXED_GROUPS = CANDLE_MIXED_GROUPS
+        MIXED_GROUPS = self._groups()
         cfg = self.cfg
         out = []
         for g in MIXED_GROUPS:
@@ -803,7 +808,7 @@ class CandleMomo:
         """Mixed: takes turns New -> Movers -> Trending -> New ... A watched coin stays while held, and while
         flat until a trade on it completes or it sat mixed_idle_s with no trade; then the next board's youngest
         coin is fed. An empty board passes the turn on. Up to Max mints (pro_hold: one)."""
-        MIXED_GROUPS = CANDLE_MIXED_GROUPS
+        MIXED_GROUPS = self._groups()
         cfg = self.cfg
         now = time.time()
         n = len(MIXED_GROUPS)
@@ -888,7 +893,8 @@ class CandleMomo:
         if origin in SUPPORT_NAMES:
             return SUPPORT_NAMES[origin]
         if origin.startswith("mixed-"):
-            return f"Candles (Mixed: {origin[6:].title()})"
+            return ("Candles (Trending)" if self.follow() == "trending" and origin == "mixed-trending"
+                    else f"Candles (Mixed: {origin[6:].title()})")
         if origin == "auto":
             return "Candles (Mayhem board)"
         if origin == "manual":
@@ -1574,7 +1580,7 @@ class CandleMomo:
                     continue          # a trade is open: the pinned coin is fed once it closes (no add / drop churn)
                 want[m] = {"origin": "manual"}
         state = {str(r.get("m") or ""): r for r in rows}
-        if self.follow() == "mixed" and not cfg.whitelist_only:
+        if self.follow() in BOARD_FEEDS and not cfg.whitelist_only:
             for m, info in self._mixed_want(rows).items():
                 want.setdefault(m, info)
             for m in list(self.feeds):
@@ -1616,9 +1622,11 @@ class CandleMomo:
                 self.feeds[mint] = f
                 r0 = info.get("row") or state.get(mint) or {}
                 what = info["origin"]
-                if what.startswith("mixed-"):
+                if what.startswith("mixed-") and self.follow() == "trending":
+                    what = f"Trending board's youngest, age {float(r0.get('_age') or 0):.0f}s"
+                elif what.startswith("mixed-"):
                     what = (f"Mixed: {what[6:].title()} board's youngest, age {float(r0.get('_age') or 0):.0f}s — "
-                            f"next turn {CANDLE_MIXED_GROUPS[self._mx_turn % len(CANDLE_MIXED_GROUPS)].title()}")
+                            f"next turn {self._groups()[self._mx_turn % len(self._groups())].title()}")
                 self.note("info", f"Watching {r0.get('t') or mint[:6]} ({what}).", mint)
             f = self.feeds[mint]
             r = state.get(mint)

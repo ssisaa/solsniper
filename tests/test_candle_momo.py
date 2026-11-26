@@ -1692,3 +1692,15 @@ def test_no_buy_on_paused_or_completed_coin():
     assert cm.stopped_state("M") == ""        # old read: not trusted
     cm.paused_mints["M"] = _t.time()
     assert cm.stopped_state("M") == "paused"
+
+
+def test_trending_feed_uses_trending_board_only():
+    from src.signal.candle_momo import CandleMomo, CANDLE_MIXED_GROUPS
+    from src.signal.candle_core import Config
+    cm = CandleMomo.__new__(CandleMomo)
+    cm.seq_board = ""
+    cm.cfg = Config()
+    cm.cfg.auto_follow = "trending"
+    assert cm._groups() == ("trending",)
+    cm.cfg.auto_follow = "mixed"
+    assert cm._groups() == CANDLE_MIXED_GROUPS

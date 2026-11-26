@@ -97,6 +97,12 @@ with "pump" only; page label "Mixed (New, Movers, Trending)". Trending coins are
 graduated (Jupiter-priced). Mayhem2's own Mixed feed still uses New / Movers / Graduated. This overrides the
 "Graduated" part of the Candles Mixed feed paragraph above.
 
+**Candles Trending feed (2026-11-27, user's request)**: Feed checkbox *Trending* next to Mixed (`auto_follow` =
+`trending`, one feed checkbox is always on). Same machinery as Mixed (`BOARD_FEEDS`, `_mixed_boards` /
+`_mixed_candidates` / `_mixed_want`) but `_groups()` = ("trending",) only: pump's Trending board, youngest first, pump
+mints only, Skip Mayhem coins applies; the coin stays while held, else until its trade completes or `mixed_idle_s`.
+Mode column "Candles (Trending)".
+
 **Paused coin took the one-feed slot (2026-11-17)**: after a restart a restored paused coin (ADAWDD; the dashboard's
 `mayhem_state_of` does not know it) was pro_hold's one feed in support mode (`_one_feed`), `_single_feed` dropped it,
 and it was re-added every 2 s ("Watching ADAWDD (mayhem holds it)" 116 times) — no other coin was fed in the MayhemMode
