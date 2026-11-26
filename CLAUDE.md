@@ -97,6 +97,16 @@ with "pump" only; page label "Mixed (New, Movers, Trending)". Trending coins are
 graduated (Jupiter-priced). Mayhem2's own Mixed feed still uses New / Movers / Graduated. This overrides the
 "Graduated" part of the Candles Mixed feed paragraph above.
 
+**gar_low L2 level lost after 300 candles (2026-11-27, user's request)**: PAIR (Trending) lot 1 at 01:59:39, at 03:08 it
+was −59.7 % but L2 never bought: the lots line said "L2 only at or below —". The chart keeps 300 candles, so lot 1's
+candle (`lot_t`) had left it, lot 1 has no `low_ref`, and `_lot_low` returned None (no level = no buy). Now `_lot_low`
+remembers the low once the lot's candle has closed (`lot["lot_low"]`, in memory) and, with no candle and nothing
+remembered (e.g. after a restart), uses the lot's own buy price `px` (same feed), like `_lot_close` already did.
+Same trade after a restart: the lot was on the stream chart, the chart ran on pump_rest (other units, ~SOL vs USD)
+with no common candles, so no unit ratio — no L2 level and the reading fell back to Jupiter. `_unit_ratio` now keeps
+the last measured ratio and, else, `Feed.ratio_fb` that the value loop sets from a fresh price read (chart candle at
+the read ÷ the lots' price that gives that value); `_other_chart_level` falls back to `lot_low` / `px`.
+
 **Candles Trending feed (2026-11-27, user's request)**: Feed checkbox *Trending* next to Mixed (`auto_follow` =
 `trending`, one feed checkbox is always on). Same machinery as Mixed (`BOARD_FEEDS`, `_mixed_boards` /
 `_mixed_candidates` / `_mixed_want`) but `_groups()` = ("trending",) only: pump's Trending board, youngest first, pump

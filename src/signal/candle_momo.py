@@ -184,6 +184,7 @@ class Feed:
         self.age = None
         self.added = time.time()
         self.reserves: Deque[Tuple[float, float]] = deque(maxlen=90)   # (ts, SOL in the curve), ~1s apart
+        self.ratio_fb: Dict[Tuple[str, str], float] = {}   # (to, from) chart unit ratio when they share no candles
 
 
 _EXIT_LABELS = {
@@ -1856,7 +1857,7 @@ class CandleMomo:
         lots = held.get("lots") or []
         last = lots[-1] if lots else {}
         same = not using or last.get("src") in (None, using)
-        ref = float(last.get("low_ref") or 0)
+        ref = float(last.get("low_ref") or last.get("lot_low") or 0)
         if same and ref > 0:
             return ref
         t = last.get("lot_t") if same else None
@@ -1869,8 +1870,14 @@ class CandleMomo:
                 low = float(x.low)
                 if len(lots) > 1 and k > 0:
                     low = min(low, float(rows[k - 1].low))
+                if same and low > 0 and k < len(rows) - 1:
+                    # the lot's candle has closed: remember its low, the chart keeps only the last 300 candles
+                    # (PAIR 2026-11-27: lot 1 at 01:59, at 03:08 its candle was gone, so L2 never had a level)
+                    last["lot_low"] = low
                 return low if low > 0 else None
-        return CandleMomo._other_chart_level(held, f, using, "low")
+        lvl = CandleMomo._other_chart_level(held, f, using, "low")
+        px = float(last.get("px") or 0)
+        return lvl if lvl else (px if (same and px > 0) else None)   # candle gone: the lot's own buy price
 
     @staticmethod
     def _other_chart_level(held: Dict[str, Any], f: Optional[Feed], using: str, what: str) -> Optional[float]:
@@ -1889,7 +1896,8 @@ class CandleMomo:
         if ref <= 0:
             t = last.get("lot_t")
             x = next((c for c in reversed(f.books[src].rows) if t is not None and c.t == t), None)
-            ref = float((x.low if what == "low" else x.close) if x else 0) or (float(last.get("px") or 0) if what == "close" else 0.0)
+            ref = (float((x.low if what == "low" else x.close) if x else 0) or float(last.get("lot_low") or 0)
+                   or float(last.get("px") or 0))      # its candle is gone too: the lot's own buy price
         return ref * r if ref > 0 else None
 
     def _chart_value(self, held: Dict[str, Any], f: Feed, price: float) -> Optional[Tuple[float, float, float]]:
@@ -1940,8 +1948,10 @@ class CandleMomo:
         return best
 
     @staticmethod
-    def _unit_ratio(f: Feed, to: str, frm: str) -> Optional[float]:
-        """Price in chart `to` per price in chart `frm`: median close ratio over their last common final candles."""
+    def _unit_ratio(f: Feed, to: str, frm: str, fb: bool = True) -> Optional[float]:
+        """Price in chart `to` per price in chart `frm`: median close ratio over their last common final candles.
+        None in common: the last ratio measured, else the one the value loop set from a price read (`ratio_fb`)."""
+        cache = getattr(f, "ratio_fb", None)
         try:
             a = {c.t: c.close for c in f.books[to].rows[-60:] if c.final and c.close > 0}
             b = {c.t: c.close for c in f.books[frm].rows[-60:] if c.final and c.close > 0}
@@ -1949,9 +1959,12 @@ class CandleMomo:
             return None
         common = sorted(set(a) & set(b))[-5:]
         if len(common) < 2:
-            return None
+            return (cache or {}).get((to, frm)) if fb else None
         rs = sorted(a[t] / b[t] for t in common)
-        return rs[len(rs) // 2]
+        r = rs[len(rs) // 2]
+        if cache is not None:
+            cache[(to, frm)] = r
+        return r
 
     def idle_left(self, mint: str, pos: Optional[Dict[str, Any]] = None) -> Optional[float]:
         """Seconds until an open trade with no new candle is closed (user 2026-11-18: pumpcity sat with no trade for
@@ -3998,6 +4011,19 @@ class CandleMomo:
                                     rest += float(l.get("sol") or 0) * cq / (lp * r)
                                 if cq > 0 and v - rest > 0:
                                     nopx[0]["px"], nopx[0]["src"] = cq * float(nopx[0].get("sol") or 0) / (v - rest), fv0.using
+                            srcs = {l.get("src") for l in lots0}
+                            if (fv0 and fv0.using and lots0 and not nopx and len(srcs) == 1 and None not in srcs
+                                    and fv0.using not in srcs and v > 0):
+                                # every lot was bought on the other chart and the two charts share no candles (PAIR
+                                # 2026-11-27: lots on the stream, after a restart only pump_rest, in other units) —
+                                # the unit ratio comes from this price read: the chart candle at the read / the price
+                                # in the lots' units that gives value v
+                                s0 = next(iter(srcs))
+                                tq = float(self._val_at.get(mint) or 0)
+                                cq = self._lot_px_at_fill(fv0, {"ts": tq}) if time.time() - tq <= 60 else 0.0
+                                inv = sum(float(l.get("sol") or 0) / float(l["px"]) for l in lots0)
+                                if cq > 0 and inv > 0 and self._unit_ratio(fv0, fv0.using, s0, fb=False) is None:
+                                    fv0.ratio_fb[(fv0.using, s0)] = cq / (v / inv)
                             if time.time() - float(self._val_at.get(mint) or 0) > 2.0:
                                 raise LookupError("old price")
                             fv = self.feeds.get(mint)

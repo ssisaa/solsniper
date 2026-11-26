@@ -1704,3 +1704,33 @@ def test_trending_feed_uses_trending_board_only():
     assert cm._groups() == ("trending",)
     cm.cfg.auto_follow = "mixed"
     assert cm._groups() == CANDLE_MIXED_GROUPS
+
+
+def test_lot_low_falls_back_when_lot_candle_left_the_chart():
+    from src.signal.candle_momo import CandleMomo
+    from src.signal.candle_core import Candle
+    import inspect
+    params = list(inspect.signature(Candle).parameters)
+    def c(t, o, h, l, cl):
+        vals = dict(t=t, open=o, high=h, low=l, close=cl)
+        return Candle(**{k: vals.get(k, 0) for k in params})
+    held = {"entry_ts": 100.0, "lots": [{"px": 5.0, "ts": 100.0, "lot_t": 100000, "src": "stream"}]}
+    rows = [c(100000, 5, 5, 4.8, 5), c(101000, 5, 5, 4.5, 4.6), c(102000, 4.6, 4.7, 4.4, 4.5)]
+    assert CandleMomo._lot_low(held, rows, "stream") == 4.8
+    assert held["lots"][0]["lot_low"] == 4.8                 # closed candle: remembered
+    later = [c(900000, 1, 1, 1, 1), c(901000, 1, 1, 1, 1)]
+    assert CandleMomo._lot_low(held, later, "stream") == 4.8 # candle gone: remembered low
+    del held["lots"][0]["lot_low"]
+    assert CandleMomo._lot_low(held, later, "stream") == 5.0 # nothing remembered: the lot's buy price
+
+
+def test_lot_on_other_chart_uses_ratio_from_price_read():
+    from src.signal.candle_momo import CandleMomo, Feed
+    from src.signal.candle_core import Candle
+    f = Feed("M", 300)
+    f.using = "pump_rest"
+    f.books["pump_rest"].rows.extend([Candle(1000, 70, 70, 70, 70, 1), Candle(2000, 72, 72, 72, 72, 1)])
+    held = {"lots": [{"px": 2.0, "sol": 0.005, "src": "stream", "lot_t": 5}]}
+    assert CandleMomo._lot_low(held, f.books["pump_rest"].rows, "pump_rest", f) is None   # no ratio yet
+    f.ratio_fb[("pump_rest", "stream")] = 36.0
+    assert CandleMomo._lot_low(held, f.books["pump_rest"].rows, "pump_rest", f) == 72.0   # px 2 x 36
