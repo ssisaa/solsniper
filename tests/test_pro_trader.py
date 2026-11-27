@@ -1244,3 +1244,14 @@ def test_swing_zag_reuses_a_coin_up_to_swing_trades(tmp_path, monkeypatch):
     f.gar_t = None
     e._evaluate(f, time.time())
     assert len([r for r in routed if r["side"] == "BUY"]) == 1          # no 4th trade
+
+
+def test_swing_zag_loss_is_not_reused(tmp_path, monkeypatch):
+    """User 2026-11-28: LaMisery was re-bought after a swing stop loss — a loss moves to the next coin."""
+    e, f, routed = _gar_engine(tmp_path, monkeypatch, [(1.0, 2.0), (2.0, 1.5), (1.5, 1.6)])
+    e.cfg.pro_hold_first_at, e.cfg.swing_trades = "swing", 3
+    e.traded["NEW"], e.trade_n["NEW"] = time.time(), 1
+    e.swing_lost.add("NEW")
+    assert not e.swing_left("NEW")
+    e._evaluate(f, time.time())
+    assert not [r for r in routed if r["side"] == "BUY"]

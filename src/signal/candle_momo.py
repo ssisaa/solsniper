@@ -243,6 +243,7 @@ class CandleMomo:
         self.pro_px: Dict[str, float] = {}           # rule pro: mint -> chart price of the BUY call (its entry line)
         self.traded: Dict[str, float] = {}           # mint -> when its last trade closed (one-time-use mode)
         self.trade_n: Dict[str, int] = {}            # mint -> closed trades on it (Swing zag buy reuse limit)
+        self.swing_lost: set = set()                 # Swing zag: coins whose trade closed at a loss (never reused)
         self._mx_rows: Dict[str, List[Dict[str, Any]]] = {}   # Mixed feed: board rows by group
         self._mx_at: Dict[str, float] = {}
         self.seq_board = ""                           # Source Sequence board step: "mayhem_board" | "mixed" | ""
@@ -1393,7 +1394,7 @@ class CandleMomo:
         """Swing zag buy: the coin may be traded again — fewer than swing_trades closed trades on it, and pump has
         not paused / completed it. Overrides Reuse same coin for that many trades."""
         return (self.swing_on() and int(self.trade_n.get(mint, 0)) < int(self.cfg.swing_trades)
-                and not self.stopped_state(mint))
+                and mint not in self.swing_lost and not self.stopped_state(mint))
 
     def _swing(self, f: Feed, live_rows: List[Candle], held: Optional[Dict[str, Any]], seen: float) -> bool:
         """Swing zag buy (user 2026-11-27): flat, buy ONE lot on the green candle that follows a red (forming
@@ -2545,7 +2546,9 @@ class CandleMomo:
                 # Reuse same coin off: a coin whose trade closed is never bought again (PAIR 2026-11-27: Exit all at
                 # 11:10:15, gar bought it again at 11:10:16 — the feed is only handed over at the next board pick)
                 self.skip(sig, "COIN_TRADED")
-                sig["reason"] = ("COIN_TRADED (Swing zag: this coin had its trades — the next coin comes)" if self.swing_on()
+                sig["reason"] = (("COIN_TRADED (Swing zag: last trade on this coin lost — the next coin comes)"
+                                                    if mint in self.swing_lost else
+                                                    "COIN_TRADED (Swing zag: this coin had its trades — the next coin comes)") if self.swing_on()
                                  else "COIN_TRADED (already traded; Reuse same coin is off — the next coin comes)")
                 return
             stopped = self.stopped_state(mint) if sig["side"] == "BUY" and not sig.get("manual") else ""
@@ -3039,6 +3042,8 @@ class CandleMomo:
         if whole:
             self.traded[mint] = time.time()
             self.trade_n[mint] = int(self.trade_n.get(mint, 0)) + 1
+            if float(trade["pnl_sol"] or 0) < 0:
+                self.swing_lost.add(mint)        # Swing zag (user 2026-11-28): a loss = no reuse, the next coin comes
             self.reds_since.pop(mint, None)
             self._note_result(trade["pnl_sol"], str(pos.get("symbol") or ""))
         self.store.audit("close", mint=mint, signalId=trade["exit_signal"], pnlSol=trade["pnl_sol"], pct=trade["pct"],
@@ -3821,6 +3826,8 @@ class CandleMomo:
             self.store.close_position(mint, dict(trade, pnl_sol=0.0, why=why + " — PnL in the Trade Ledger"))
         else:
             self.store.close_position(mint, trade)
+        if pnl is not None and pnl < 0:
+            self.swing_lost.add(mint)            # Swing zag (user 2026-11-28): a loss = no reuse, the next coin comes
         self._note_result(pnl, str(rec.get("symbol") or ""))
         self.store.audit("close", mint=mint, mode="live", signalId=sig_id, pnlSol=trade["pnl_sol"], why=why)
         if pnl is None:
