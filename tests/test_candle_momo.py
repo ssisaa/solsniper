@@ -1734,3 +1734,16 @@ def test_lot_on_other_chart_uses_ratio_from_price_read():
     assert CandleMomo._lot_low(held, f.books["pump_rest"].rows, "pump_rest", f) is None   # no ratio yet
     f.ratio_fb[("pump_rest", "stream")] = 36.0
     assert CandleMomo._lot_low(held, f.books["pump_rest"].rows, "pump_rest", f) == 72.0   # px 2 x 36
+
+
+def test_trending_takes_pump_launched_coin_without_pump_suffix():
+    from src.signal.candle_momo import CandleMomo
+    from src.signal.candle_core import Config
+    cm = CandleMomo.__new__(CandleMomo)
+    cm.seq_board, cm.cfg, cm.unusable, cm.traded = "", Config(), {}, {}
+    cm.cfg.auto_follow = "trending"
+    rows = [{"m": "5xrT8y2KU2YwzipwCMNxxTc8KAGQd4wjtGTc2WyJJCMh", "lp": "pump", "_grp": "trending", "_age": 7000, "c": "solana:mainnet"},
+            {"m": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAApump", "_grp": "trending", "_age": 22000, "c": "solana:mainnet"},
+            {"m": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", "lp": "bonk", "_grp": "trending", "_age": 10, "c": "solana:mainnet"}]
+    got = [r["m"] for r in cm._mixed_candidates(rows)]
+    assert got == [rows[0]["m"], rows[1]["m"]]          # youngest pump.fun coin first; other launchpads skipped

@@ -97,6 +97,14 @@ with "pump" only; page label "Mixed (New, Movers, Trending)". Trending coins are
 graduated (Jupiter-priced). Mayhem2's own Mixed feed still uses New / Movers / Graduated. This overrides the
 "Graduated" part of the Candles Mixed feed paragraph above.
 
+**Pump.fun coins without a "pump" mint (2026-11-27, user's request)**: Trending's top / youngest coin DragonRiders
+(age ~2 h, graduated) has mint …2WyJJCMh but the board says `lp` = "pump" (launched on pump.fun); the "mint starts or
+ends with pump" filter skipped it (24 of 79 Trending rows), so the next youngest (CINU, then DEXDATA, ~6 h) was fed.
+`_mixed_candidates` (Mixed and Trending) now also takes a row whose `lp` or `pg` is "pump". Paper prices such coins by
+Jupiter; LIVE with "Buy only via Lightning / Local" on, `mint_venue` routes a non-"pump" mint to Jupiter → `no_route`
+→ the coin is dropped (`unusable`) and the next comes (not seen live yet). The pick is still the youngest coin, not
+pump's ranking order.
+
 **No re-buy of a traded coin (2026-11-27, user's request)**: Trending feed, PAIR closed by Exit all at 11:10:15 and gar
 bought it again at 11:10:16 — the feed is handed over only at the next board pick (every 2 s), and the Reuse-off guard
 existed only for `bp` / `signal`. `_run` now refuses every non-manual new trade (`held` empty) on a coin in

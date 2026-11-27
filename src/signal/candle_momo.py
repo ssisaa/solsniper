@@ -788,7 +788,10 @@ class CandleMomo:
             part, seen = [], set()
             for r in rows:
                 m = str(r.get("m") or "")
-                if r.get("_grp") != g or not m or m in seen or not (m.startswith("pump") or m.endswith("pump")):
+                # a pump.fun coin: its mint starts / ends with "pump", or the board says pump.fun launched it
+                # (DragonRiders 2026-11-27: top of Trending, launchpad "pump", mint …2WyJJCMh — it was skipped)
+                pumpy = m.startswith("pump") or m.endswith("pump") or "pump" in (r.get("lp"), r.get("pg"))
+                if r.get("_grp") != g or not m or m in seen or not pumpy:
                     continue
                 if not str(r.get("c") or "solana").startswith("solana"):
                     continue
