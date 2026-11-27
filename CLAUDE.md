@@ -121,6 +121,10 @@ with no common candles, so no unit ratio — no L2 level and the reading fell ba
 the last measured ratio and, else, `Feed.ratio_fb` that the value loop sets from a fresh price read (chart candle at
 the read ÷ the lots' price that gives that value); `_other_chart_level` falls back to `lot_low` / `px`.
 
+**Max hold without the 1 h cap (2026-11-27, user's request)**: Candles page "Max hold s" refused 36000
+("max_hold_s: 36000.0 outside 0..3600"). The range in `candle_core` is now 0..1e10 s and the page input has max
+10000000000, step 1.
+
 **Candles Trending feed (2026-11-27, user's request)**: Feed checkbox *Trending* next to Mixed (`auto_follow` =
 `trending`, one feed checkbox is always on). Same machinery as Mixed (`BOARD_FEEDS`, `_mixed_boards` /
 `_mixed_candidates` / `_mixed_want`) but `_groups()` = ("trending",) only: pump's Trending board, youngest first, pump
