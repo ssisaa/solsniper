@@ -97,6 +97,12 @@ with "pump" only; page label "Mixed (New, Movers, Trending)". Trending coins are
 graduated (Jupiter-priced). Mayhem2's own Mixed feed still uses New / Movers / Graduated. This overrides the
 "Graduated" part of the Candles Mixed feed paragraph above.
 
+**No re-buy of a traded coin (2026-11-27, user's request)**: Trending feed, PAIR closed by Exit all at 11:10:15 and gar
+bought it again at 11:10:16 — the feed is handed over only at the next board pick (every 2 s), and the Reuse-off guard
+existed only for `bp` / `signal`. `_run` now refuses every non-manual new trade (`held` empty) on a coin in
+`self.traded` while Reuse same coin is off (skip `COIN_TRADED`); pinned mints are exempt; adds to an open trade are not
+affected. This closes the "gar re-buys in the ~1 s before the next pick" item from the Mixed-feed note.
+
 **gar_low L2 level lost after 300 candles (2026-11-27, user's request)**: PAIR (Trending) lot 1 at 01:59:39, at 03:08 it
 was −59.7 % but L2 never bought: the lots line said "L2 only at or below —". The chart keeps 300 candles, so lot 1's
 candle (`lot_t`) had left it, lot 1 has no `low_ref`, and `_lot_low` returned None (no level = no buy). Now `_lot_low`

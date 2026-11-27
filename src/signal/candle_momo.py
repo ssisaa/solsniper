@@ -2488,6 +2488,13 @@ class CandleMomo:
         mint = sig["mint"]
         try:
             held = self.positions.get(mint) or {}
+            if (sig["side"] == "BUY" and not held and not sig.get("manual") and not self.cfg.reuse_coin
+                    and mint in self.traded and mint not in (self.cfg.mints or [])):
+                # Reuse same coin off: a coin whose trade closed is never bought again (PAIR 2026-11-27: Exit all at
+                # 11:10:15, gar bought it again at 11:10:16 — the feed is only handed over at the next board pick)
+                self.skip(sig, "COIN_TRADED")
+                sig["reason"] = "COIN_TRADED (already traded; Reuse same coin is off — the next coin comes)"
+                return
             stopped = self.stopped_state(mint) if sig["side"] == "BUY" and not sig.get("manual") else ""
             if stopped:
                 # pump already paused / completed this coin: a paused coin cannot be sold and a completed one has
