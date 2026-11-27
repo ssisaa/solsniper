@@ -1202,3 +1202,45 @@ def test_signal_only_next_lots_obey_lotlow_and_xtimes(tmp_path, monkeypatch):
     assert len(buys()) == 2
     candle(0.47)                                                    # 41 % under lot 2: lot 3
     assert len(buys()) == 3
+
+
+def test_swing_zag_buys_one_lot_on_green_after_red_with_stop(tmp_path, monkeypatch):
+    """Swing zag buy (user 2026-11-27): L1 on the green after a red, stop under that red's low, no adds."""
+    e, f, routed = _gar_engine(tmp_path, monkeypatch, [(1.0, 2.0), (2.0, 1.5), (1.5, 1.6)])
+    e.cfg.pro_hold_first_at = "swing"
+    e._evaluate(f, time.time())
+    buys = [r for r in routed if r["side"] == "BUY"]
+    assert len(buys) == 1 and "swing zag" in buys[0]["pro_why"] and buys[0]["stop_px"] == 1.5
+    # holding in a loss: no add (gar would add)
+    e.positions["NEW"] = {"mint": "NEW", "mode": "paper", "upct": -20.0, "value_at": time.time(), "entry_sol": 0.005,
+                          "tokens": 1.0, "entry_ts": time.time(), "lots": [{"n": 1, "stop_px": 1.4, "src": "pump_rest"}]}
+    f.gar_t = None
+    e._evaluate(f, time.time())
+    assert len([r for r in routed if r["side"] == "BUY"]) == 1
+
+
+def test_swing_zag_stop_loss_sells_under_the_red_low(tmp_path, monkeypatch):
+    from src.signal import candle_momo as M
+    e, f, routed = _gar_engine(tmp_path, monkeypatch, [(1.0, 2.0), (2.0, 1.5), (1.5, 1.45)])
+    e.cfg.pro_hold_first_at = "swing"
+    exits = []
+    monkeypatch.setattr(e, "_forced_exit", lambda m, why: exits.append(why))
+    monkeypatch.setattr(M.asyncio, "ensure_future", lambda x: None)
+    e.positions["NEW"] = {"mint": "NEW", "mode": "paper", "upct": -5.0, "value_at": time.time(), "entry_sol": 0.005,
+                          "tokens": 1.0, "entry_ts": time.time(), "lots": [{"n": 1, "stop_px": 1.48, "src": "pump_rest"}]}
+    e._evaluate(f, time.time())
+    assert exits and "swing stop loss" in exits[0] and e.positions["NEW"]["closing"]
+
+
+def test_swing_zag_reuses_a_coin_up_to_swing_trades(tmp_path, monkeypatch):
+    e, f, routed = _gar_engine(tmp_path, monkeypatch, [(1.0, 2.0), (2.0, 1.5), (1.5, 1.6)])
+    e.cfg.pro_hold_first_at, e.cfg.reuse_coin, e.cfg.swing_trades = "swing", False, 3
+    e.traded["NEW"], e.trade_n["NEW"] = time.time(), 2
+    assert e.swing_left("NEW")
+    e._evaluate(f, time.time())
+    assert len([r for r in routed if r["side"] == "BUY"]) == 1          # 3rd trade allowed with Reuse off
+    e.trade_n["NEW"] = 3
+    assert not e.swing_left("NEW")
+    f.gar_t = None
+    e._evaluate(f, time.time())
+    assert len([r for r in routed if r["side"] == "BUY"]) == 1          # no 4th trade

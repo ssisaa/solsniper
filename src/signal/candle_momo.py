@@ -242,6 +242,7 @@ class CandleMomo:
         self.reds_since: Dict[str, int] = {}         # mint -> red signals since the last lot (downside ladder)
         self.pro_px: Dict[str, float] = {}           # rule pro: mint -> chart price of the BUY call (its entry line)
         self.traded: Dict[str, float] = {}           # mint -> when its last trade closed (one-time-use mode)
+        self.trade_n: Dict[str, int] = {}            # mint -> closed trades on it (Swing zag buy reuse limit)
         self._mx_rows: Dict[str, List[Dict[str, Any]]] = {}   # Mixed feed: board rows by group
         self._mx_at: Dict[str, float] = {}
         self.seq_board = ""                           # Source Sequence board step: "mayhem_board" | "mixed" | ""
@@ -801,7 +802,8 @@ class CandleMomo:
                 ms = str(r.get("ms") or "").lower()
                 if ms and (cfg.avoid_mayhem or ms not in ("active", "enabled")):
                     continue                      # a Mayhem coin (pump can pause it), or one already paused
-                if m in cfg.blacklist or m in self.unusable or (not cfg.reuse_coin and m in self.traded):
+                if m in cfg.blacklist or m in self.unusable or (m in self.traded and not self.swing_left(m)
+                                                                    and (self.swing_on() or not cfg.reuse_coin)):
                     continue
                 part.append(r)
             part.sort(key=lambda r: r["_age"])
@@ -830,6 +832,9 @@ class CandleMomo:
                 self._mx_since[m] = float(self.traded.get(m) or now)
             since = float(self._mx_since[m])
             done = m in self.traded and float(self.traded[m]) >= since
+            if done and self.swing_left(m):
+                # Swing zag (user 2026-11-27): the coin stays for its next trade; idle counts from the last close
+                done, since = False, max(since, float(self.traded[m]))
             idle = now - since >= cfg.mixed_idle_s and m not in self.busy
             if m in self.positions or (not done and not idle and (m in cmints or now - since < 10)):
                 want[m] = {"origin": f.origin}
@@ -1380,6 +1385,34 @@ class CandleMomo:
         """Open trades that are not on the Paused Coins watch: a paused coin never blocks the next coin."""
         return {m: p for m, p in self.positions.items() if not p.get("paused_at")}
 
+    def swing_on(self) -> bool:
+        """pro_hold first buy "Swing zag buy" (user 2026-11-27)."""
+        return self.cfg.rule == "pro_hold" and bool(self.cfg.pro_hold_first) and self.cfg.pro_hold_first_at == "swing"
+
+    def swing_left(self, mint: str) -> bool:
+        """Swing zag buy: the coin may be traded again — fewer than swing_trades closed trades on it, and pump has
+        not paused / completed it. Overrides Reuse same coin for that many trades."""
+        return (self.swing_on() and int(self.trade_n.get(mint, 0)) < int(self.cfg.swing_trades)
+                and not self.stopped_state(mint))
+
+    def _swing(self, f: Feed, live_rows: List[Candle], held: Optional[Dict[str, Any]], seen: float) -> bool:
+        """Swing zag buy (user 2026-11-27): flat, buy ONE lot on the green candle that follows a red (forming
+        candle, once per candle). Stop loss = under that red candle's low (`stop_px` on the lot, checked in
+        _pro_evaluate); take profit = green_target() as every pro_hold trade. No adds while holding."""
+        c, prev = live_rows[-1], live_rows[-2]
+        if (held is not None or c.t == getattr(f, "gar_t", None) or not (prev.close < prev.open)
+                or not (c.close > c.open) or f.mint in self.busy or f.mint in self.pending):
+            return False
+        n = int(self.trade_n.get(f.mint, 0))
+        if f.mint in self.traded and not self.swing_left(f.mint):
+            return False
+        f.gar_t = c.t
+        why = (f"swing zag — green after red (trade {n + 1} of {int(self.cfg.swing_trades)} on this coin); "
+               f"stop under the red's low {prev.low:.4g}")
+        self._pro_emit(f, live_rows, "BUY", {"call": "BUY", "px": c.close, "why": why}, seen,
+                       first=True, now_buy=True, gar=True, stop_px=float(prev.low))
+        return True
+
     def stopped_state(self, mint: str) -> str:
         """'paused' / 'completed' when pump says so right now (board ≤ ~1 s old, or a mayhem-state read ≤ 5 s old,
         or the coin is on the Paused Coins watch); '' otherwise. No buy and no feed on such a coin (user 2026-11-20)."""
@@ -1525,7 +1558,7 @@ class CandleMomo:
                 now = time.time()
                 for m, o in list(self.offers.items()):
                     stale = now - float(o.get("seen") or o["at"]) > max(cfg.mixed_idle_s, 30.0)
-                    done = m in self.traded and float(self.traded[m]) >= float(o["at"])
+                    done = m in self.traded and float(self.traded[m]) >= float(o["at"]) and not self.swing_left(m)
                     if m in self.positions:
                         continue
                     if o["src"] != src or stale or done or m in self.unusable:
@@ -1599,7 +1632,8 @@ class CandleMomo:
             ok = lambda r: (str(r.get("ms") or "").lower() in ("active", "enabled")
                             and str(r.get("m") or "") not in cfg.blacklist and str(r.get("m") or "").endswith("pump")
                             and str(r.get("m") or "") not in self.unusable
-                            and (cfg.reuse_coin or str(r.get("m") or "") not in self.traded))
+                            and ((cfg.reuse_coin and not self.swing_on()) or str(r.get("m") or "") not in self.traded
+                                 or self.swing_left(str(r.get("m") or ""))))
             young = [r for r in rows if ok(r) and cfg.min_age_s <= float(r.get("age") or 0) <= cfg.max_age_s]
             young.sort(key=lambda r: float(r.get("age") or 0))
             # Keep the coin already watched. Reuse on: until it is paused / completed (no age limit) —
@@ -1607,8 +1641,8 @@ class CandleMomo:
             # A coin whose trade completed is NOT kept (user 2026-11-15): the moment a trade completes the feed is
             # the board's youngest coin right then (the same coin again only if it still is the youngest).
             keep = [r for r in rows if ok(r) and r["m"] in self.feeds and self.feeds[r["m"]].origin == "auto"
-                    and r["m"] not in self.traded
-                    and (cfg.reuse_coin or float(r.get("age") or 0) <= cfg.max_age_s)]
+                    and (r["m"] not in self.traded or self.swing_left(r["m"]))
+                    and (cfg.reuse_coin or self.swing_on() or float(r.get("age") or 0) <= cfg.max_age_s)]
             fresh = [r for r in young if r["m"] not in {k["m"] for k in keep}]
             picks = (keep + fresh)[:cfg.max_mints]
             if cfg.rule == "pro_hold":
@@ -2086,8 +2120,9 @@ class CandleMomo:
         # ◆ BP BUY buys only when its candle closed at least BP_LOWER_PCT below the candle of the lot before — not on
         # every tag. No first-candle / green-after-red / ▲ BUY buys.
         bp_only = cfg.rule == "pro_hold" and cfg.pro_hold_first and cfg.pro_hold_first_at == "bp" and not pinned
+        swing = self.swing_on() and not pinned
         if (cfg.rule == "pro_hold" and cfg.pro_hold_first and live_rows and not pinned and not sig_only and not bp_only
-                and not getattr(f, "first_done", False)
+                and not swing and not getattr(f, "first_done", False)
                 and f.mint not in self.positions
                 and not (self._avoid_mayhem_for(f) and self.mayhem_of.get(f.mint) is None and not f.board_state)):
             # pro_hold: a NEW coin is bought on its first GREEN candle (user's choice 2026-11-14; first candle on
@@ -2151,6 +2186,19 @@ class CandleMomo:
                                    seen, first=True)
                     return
         held_now = self.positions.get(f.mint)
+        if swing and len(live_rows) >= 2 and self._swing(f, live_rows, held_now, seen):
+            return
+        if swing and held_now is not None and live_rows and not held_now.get("closing") and f.mint not in self.busy:
+            # Swing zag stop loss (user 2026-11-27): the price goes under the low of the red candle before the
+            # entry green -> sold (not floored: a stop sells at a loss). Compared on the chart the lot was bought on.
+            lots = held_now.get("lots") or [{}]
+            stop = float(lots[0].get("stop_px") or 0)
+            c = live_rows[-1]
+            if stop > 0 and lots[0].get("src") in (None, f.using) and c.close < stop:
+                held_now["closing"] = True
+                asyncio.ensure_future(self._forced_exit(
+                    f.mint, f"swing stop loss — price {c.close:.4g} under the red candle's low {stop:.4g}"))
+                return
         if (cfg.rule == "pro_hold" and cfg.pro_hold_first and cfg.pro_hold_first_at in ("gar", "gar_low") and not pinned
                 and len(live_rows) >= 2 and self._gar(f, live_rows, held_now, seen)):
             return
@@ -2237,7 +2285,7 @@ class CandleMomo:
         was_buy = bool(getattr(f, "pro_was_buy", False))
         f.pro_was_buy = a.get("call") == "BUY"
         if (a.get("call") == "BUY" and cfg.rule == "pro_hold" and cfg.pro_hold_first
-                and cfg.pro_hold_first_at == "gar_low" and not pinned):
+                and cfg.pro_hold_first_at in ("gar_low", "swing") and not pinned):
             # "buy green after red – low below" decides every buy (user 2026-11-18: Cyber's L2 came from ▲ BUY 15 %
             # below L1 and L3 from ◆ BP 3 % below L2, with Lotlow 33 % / xtimes 2): no ◆ BP / ▲ BUY buy at all
             a = {"call": "WAIT"}
@@ -2287,12 +2335,12 @@ class CandleMomo:
 
     def _pro_emit(self, f: Feed, rows: List[Candle], side: str, a: Dict[str, Any], seen: float,
                   first: bool = False, now_buy: bool = False, gar: bool = False,
-                  low_ref: Optional[float] = None) -> None:
+                  low_ref: Optional[float] = None, stop_px: Optional[float] = None) -> None:
         cur = rows[-1]
         lag_ms = (seen - (cur.t + 1000) / 1000.0) * 1000.0
         sig = {"id": signal_id(f.mint, cur.t, "pro"), "mint": f.mint, "ts": round(seen * 1000),
                "side": side, "open": cur.open, "prevClose": rows[-2].close if len(rows) >= 2 else cur.open,
-               "close": cur.close, "first": first, "now_buy": now_buy, "gar": gar, "low_ref": low_ref,
+               "close": cur.close, "first": first, "now_buy": now_buy, "gar": gar, "low_ref": low_ref, "stop_px": stop_px,
                "ref": cur.open, "deltaPct": round((cur.close / cur.open - 1) * 100, 4) if cur.open else 0.0,
                "candleTs": cur.t, "rule": "pro", "provider": f.using, "feedLagMs": round(lag_ms),
                "symbol": f.symbol, "seen": seen, "pro": True, "pro_why": str(a.get("why") or ""),
@@ -2491,12 +2539,14 @@ class CandleMomo:
         mint = sig["mint"]
         try:
             held = self.positions.get(mint) or {}
-            if (sig["side"] == "BUY" and not held and not sig.get("manual") and not self.cfg.reuse_coin
-                    and mint in self.traded and mint not in (self.cfg.mints or [])):
+            if (sig["side"] == "BUY" and not held and not sig.get("manual") and mint in self.traded
+                    and mint not in (self.cfg.mints or [])
+                    and (not self.swing_left(mint) if self.swing_on() else not self.cfg.reuse_coin)):
                 # Reuse same coin off: a coin whose trade closed is never bought again (PAIR 2026-11-27: Exit all at
                 # 11:10:15, gar bought it again at 11:10:16 — the feed is only handed over at the next board pick)
                 self.skip(sig, "COIN_TRADED")
-                sig["reason"] = "COIN_TRADED (already traded; Reuse same coin is off — the next coin comes)"
+                sig["reason"] = ("COIN_TRADED (Swing zag: this coin had its trades — the next coin comes)" if self.swing_on()
+                                 else "COIN_TRADED (already traded; Reuse same coin is off — the next coin comes)")
                 return
             stopped = self.stopped_state(mint) if sig["side"] == "BUY" and not sig.get("manual") else ""
             if stopped:
@@ -2809,7 +2859,8 @@ class CandleMomo:
             px = px * float(expected) / float(tokens)
         lot = {"n": 1, "sol": size, "tokens": float(tokens), "ts": time.time(), "signal": sig["id"],
                "px": px or sig.get("close"), "src": sig.get("provider"),
-               "lot_t": sig.get("candleTs"), "low_ref": sig.get("low_ref")}
+               "lot_t": sig.get("candleTs"), "low_ref": sig.get("low_ref"),
+               "stop_px": sig.get("stop_px")}
         if add and mint not in self.positions:
             # the trade closed (pause / max hold / stop) while this lot was being priced: no lot
             return self._failed(sig, "ladder add skipped — the trade closed meanwhile")
@@ -2987,6 +3038,7 @@ class CandleMomo:
         self.store.close_position(mint, trade, keep=None if whole else pos)
         if whole:
             self.traded[mint] = time.time()
+            self.trade_n[mint] = int(self.trade_n.get(mint, 0)) + 1
             self.reds_since.pop(mint, None)
             self._note_result(trade["pnl_sol"], str(pos.get("symbol") or ""))
         self.store.audit("close", mint=mint, signalId=trade["exit_signal"], pnlSol=trade["pnl_sol"], pct=trade["pct"],
@@ -3442,7 +3494,8 @@ class CandleMomo:
         rec.setdefault("lots", [{"n": 1, "sol": rec["entry_sol"], "tokens": rec["tokens"], "ts": rec["entry_ts"],
                                  "signal": rec["entry_signal"]}])
         lot = {"n": len(rec["lots"]) + 1, "sol": size, "tokens": got, "ts": time.time(), "signal": sig["id"],
-               "px": await self._fill_px_chart(mint, size, got, sig), "src": sig.get("provider"), "lot_t": sig.get("candleTs"), "low_ref": sig.get("low_ref")}
+               "px": await self._fill_px_chart(mint, size, got, sig), "src": sig.get("provider"), "lot_t": sig.get("candleTs"), "low_ref": sig.get("low_ref"),
+               "stop_px": sig.get("stop_px")}
         rec["lots"].append(lot)
         rec["tokens"] = float(rec["tokens"]) + got
         rec["entry_sol"] = float(rec["entry_sol"]) + size
@@ -3736,6 +3789,7 @@ class CandleMomo:
         if rec is None:
             return
         self.traded[mint] = time.time()
+        self.trade_n[mint] = int(self.trade_n.get(mint, 0)) + 1
         self.reds_since.pop(mint, None)
         entry = float(rec.get("entry_sol") or 0)
         if pos is not None:

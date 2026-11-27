@@ -121,6 +121,17 @@ with no common candles, so no unit ratio — no L2 level and the reading fell ba
 the last measured ratio and, else, `Feed.ratio_fb` that the value loop sets from a fresh price read (chart candle at
 the read ÷ the lots' price that gives that value); `_other_chart_level` falls back to `lot_low` / `px`.
 
+**pro_hold "Swing zag buy" (2026-11-27, user's request)**: first-buy dropdown `pro_hold_first_at` = `swing`
+(`swing_on`, `_swing` in candle_momo). Flat: ONE lot (L1) on the green candle that follows a red (forming candle, once
+per candle; sig `first` + `now_buy` + `gar`, so SOL_OUTFLOW / Min reserve / far-below-high / cooldown are skipped); no
+start buy, no adds, ◆ BP / ▲ BUY turned into WAIT. Take profit = `green_target()` as every pro_hold trade. Stop loss =
+the red candle's low (`stop_px` on the signal and lot 1): the chart close under it (same feed as the lot) →
+`_forced_exit` "swing stop loss …" (not floored, sells at a loss). Reuse: one coin gets up to `swing_trades` (Candles
+page "Swing trades", default 3, 1–10) closed trades (`self.trade_n`, in memory — a restart resets the count), whatever
+Reuse same coin says (`swing_left` in the `_run` COIN_TRADED guard, `_mixed_candidates`, `_mixed_want` — idle counts
+from the last close — Mayhem board keep / ok, offers). Paused / completed: `stopped_state` blocks the next buy and
+drops the feed; a held coin that completes is sold off (existing), a paused one can't be sold (Paused Coins watch).
+
 **Max hold without the 1 h cap (2026-11-27, user's request)**: Candles page "Max hold s" refused 36000
 ("max_hold_s: 36000.0 outside 0..3600"). The range in `candle_core` is now 0..1e10 s and the page input has max
 10000000000, step 1.
