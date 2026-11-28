@@ -121,6 +121,16 @@ with no common candles, so no unit ratio — no L2 level and the reading fell ba
 the last measured ratio and, else, `Feed.ratio_fb` that the value loop sets from a fresh price read (chart candle at
 the read ÷ the lots' price that gives that value); `_other_chart_level` falls back to `lot_low` / `px`.
 
+**Feeds stuck on FALLBACK / STALE: the wallet list got the bot's IP refused by the public node (2026-11-28, user's
+request)**: Candles feeds were nearly always FALLBACK (pump_rest) / STALE with "ValueError: no stream trades yet". The
+trade stream (PumpPortal is off, so RPC logs on wss://api.mainnet-beta.solana.com only) was refused at connect with
+HTTP 429 from 03:28 to 11:31 and again from 14:51 — because `_wallet_exec_loop` (every 3 s) asked
+api.mainnet-beta for getSignaturesForAddress and got 10,383 × 429 in 12 h. `exec_history.list_wallet_signatures` now
+leaves that host to the stream while another public RPC exists, and skips any host that answers 429 for 60 s,
+doubling to 15 min (`_WL_COOL`, `_wl_429`). After the restart: stream connected at once, SPSC "OK · stream". STALE
+still shows on quiet coins (no trade for `stale_s` 5 s), which is real for old Trending coins. Not fixed: the wallet
+list says "empty from every RPC" every 3 s (also before) — then it asks the paid primary.
+
 **One booking per trade (2026-11-28, user's request)**: Pete (Trending) showed two closed trades at 14:48:39, "7 sells
 in a row could not read the price … set aside" and "max hold 10000s" (Max hold had just been lowered below its 5 h
 hold). Each failed forced sell drops `closing`, so the value loop re-fired Max hold; the 7th fail started `_set_aside`

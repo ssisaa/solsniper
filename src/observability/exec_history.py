@@ -745,6 +745,33 @@ async def _rpc_endpoints() -> List[str]:
     return _rpc_urls()
 
 
+# Wallet-list back-off (2026-11-28): every 3 s this asked api.mainnet-beta.solana.com, which answered HTTP 429 10,383
+# times in 12 h; the public node then refused the bot's IP for the RPC-logs WebSocket as well (Candles' live trade
+# stream), so every Candles feed ran on pump_rest (FALLBACK / STALE). A host that answers 429 is skipped 60 s,
+# doubling to 15 min; a good answer resets it. The stream's node is not asked while another public RPC exists.
+_WL_COOL: Dict[str, float] = {}
+_WL_BACKOFF: Dict[str, float] = {}
+_STREAM_HOST = "api.mainnet-beta.solana.com"
+
+
+def _wl_cooling(host: str) -> bool:
+    import time as _t
+    return _t.time() < _WL_COOL.get(host, 0.0)
+
+
+def _wl_429(host: str) -> None:
+    import time as _t
+    b = min(900.0, _WL_BACKOFF.get(host, 30.0) * 2)
+    _WL_BACKOFF[host] = b
+    _WL_COOL[host] = _t.time() + b
+    log.info("EXEC wallet list: %s rate-limited (HTTP 429) — not asked for %.0fs", host, b)
+
+
+def _wl_ok(host: str) -> None:
+    _WL_BACKOFF.pop(host, None)
+    _WL_COOL.pop(host, None)
+
+
 async def list_wallet_signatures(pubkey: str, limit: int = 50) -> List[Dict[str, Any]]:
     """Newest wallet signatures. Public RPCs first. Paid only if those return nothing."""
     import asyncio
@@ -760,11 +787,15 @@ async def list_wallet_signatures(pubkey: str, limit: int = 50) -> List[Dict[str,
         "params": [pubkey, {"limit": limit, "commitment": "confirmed"}],
     }
     from src.execution.wallet_tokens import primary_url
-    public = [url for url in await _rpc_endpoints() if url][:3]
     paid = primary_url()
 
     def _host(url: str) -> str:
         return (urlsplit(url).hostname or "rpc")[:40]
+
+    public = [url for url in await _rpc_endpoints() if url and not _wl_cooling(_host(url))]
+    if any(_host(u) != _STREAM_HOST for u in public):
+        public = [u for u in public if _host(u) != _STREAM_HOST]      # keep the stream's node free
+    public = public[:3]
 
     async def ask(url: str):
         host = _host(url)
@@ -774,9 +805,13 @@ async def list_wallet_signatures(pubkey: str, limit: int = 50) -> List[Dict[str,
         except Exception as e:
             log.info("EXEC wallet list failed %s: %s", host, type(e).__name__)
             return None
+        if status == 429:
+            _wl_429(host)
+            return None
         if status != 200:
             log.info("EXEC wallet list HTTP %s %s", status, host)
             return None
+        _wl_ok(host)
         try:
             body = json.loads(text or "{}")
         except Exception:
@@ -812,7 +847,7 @@ async def list_wallet_signatures(pubkey: str, limit: int = 50) -> List[Dict[str,
         log.warning("EXEC wallet list has no RPC")
         return []
     found = await first(public)
-    if not found and paid and paid not in public:
+    if not found and paid and paid not in public and not _wl_cooling(_host(paid)):
         found = await first([paid])
     if not found:
         log.info("EXEC wallet list empty from every RPC")
