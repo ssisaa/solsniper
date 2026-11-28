@@ -2963,6 +2963,10 @@ class CandleMomo:
                     bps1 = 0
                     c0 = c1 = {"chart": True}
                     why = f"{why} — priced from the chart (the curve read failed: RPC busy)"
+        if self.positions.get(mint) is not pos:
+            # booked meanwhile by another sell of the same coin (Pete 2026-11-28: the 7th failed Max hold sell set
+            # the trade aside, and a Max hold sell still waiting on its price read then booked it a second time)
+            return
         no_route = why0 in ("graduated", "not_on_curve", "not_sol_quote")
         if (not c0 and not c1 and not paused and part > 0
                 and ((sig or {}).get("manual")

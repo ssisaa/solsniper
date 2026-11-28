@@ -1747,3 +1747,26 @@ def test_trending_takes_pump_launched_coin_without_pump_suffix():
             {"m": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", "lp": "bonk", "_grp": "trending", "_age": 10, "c": "solana:mainnet"}]
     got = [r["m"] for r in cm._mixed_candidates(rows)]
     assert got == [rows[0]["m"], rows[1]["m"]]          # youngest pump.fun coin first; other launchpads skipped
+
+
+def test_two_sells_of_one_coin_book_it_once(monkeypatch, tmp_path):
+    """Pete 2026-11-28: the set-aside sell and a Max hold sell still waiting on its price read both booked the trade."""
+    import asyncio as _a
+    import time as _t
+    from src.signal import candle_momo as CM
+    e = CM.CandleMomo()
+    e.store = Store(str(tmp_path / "e.sqlite"), str(tmp_path / "e.jsonl"))
+    e.cfg.fill_lag_ms = 0
+
+    async def curve(mint):
+        await _a.sleep(0.02)
+        return None, 0, "curve_unread"
+    monkeypatch.setattr(e, "_curve", curve)
+    e.positions["M"] = {"mint": "M", "mode": "paper", "tokens": 1000.0, "entry_sol": 0.005, "entry_ts": _t.time() - 30,
+                        "symbol": "S", "lots": [{"n": 1}], "value_sol": 0.0024, "entry_signal": "b"}
+
+    async def go():
+        await _a.gather(*[e._paper_sell({"id": f"x{i}", "mint": "M", "side": "SELL", "seen": _t.time(),
+                                         "manual": True, "symbol": "S"}, f"exit {i}") for i in range(2)])
+    _a.run(go())
+    assert "M" not in e.positions and len([t for t in e.store.trades(10) if t["mint"] == "M"]) == 1

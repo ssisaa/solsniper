@@ -121,6 +121,13 @@ with no common candles, so no unit ratio — no L2 level and the reading fell ba
 the last measured ratio and, else, `Feed.ratio_fb` that the value loop sets from a fresh price read (chart candle at
 the read ÷ the lots' price that gives that value); `_other_chart_level` falls back to `lot_low` / `px`.
 
+**One booking per trade (2026-11-28, user's request)**: Pete (Trending) showed two closed trades at 14:48:39, "7 sells
+in a row could not read the price … set aside" and "max hold 10000s" (Max hold had just been lowered below its 5 h
+hold). Each failed forced sell drops `closing`, so the value loop re-fired Max hold; the 7th fail started `_set_aside`
+while another Max hold `_paper_sell` was waiting on its price read, and both booked. `_paper_sell` now books only
+while `self.positions[mint]` is still the same `pos` after its reads (no await between that check and the booking).
+The duplicate row (id 6568) was deleted from `logs/candle_momo.sqlite`.
+
 **pro_hold "Swing zag buy" (2026-11-27, user's request)**: first-buy dropdown `pro_hold_first_at` = `swing`
 (`swing_on`, `_swing` in candle_momo). Flat: ONE lot (L1) on the green candle that follows a red (forming candle, once
 per candle; sig `first` + `now_buy` + `gar`, so SOL_OUTFLOW / Min reserve / far-below-high / cooldown are skipped); no
