@@ -62,6 +62,7 @@ PAUSED_GIVE_UP_S = 600.0
 COMPLETED_QUIET_S = 120.0     # a coin bought already completed is sold off after this long with no candle (No candle close s = 0)
 PAUSED_RECOVER_S = 86400.0     # ...and is re-checked this long: one that comes back has its trade corrected
 PAUSED_WATCH_N = 8             # paused coins re-read per second (rotating); open trades are always checked
+TRENDING_CHECK_S = 300.0      # a held Trending-feed coin is looked up on pump's Trending board this often (user 2026-11-29)
 SELL_FAILS_SET_ASIDE = 7       # paper sells in a row that could not read the price -> Unsold Coins (user 2026-11-18: 3, then 7)
 UNSOLD_RETRY_S = 3600.0        # the Unsold Coins page re-reads a paper coin's price this long (every 10 s; user 2026-11-18: 1 h)
 UNREAD_SET_ASIDE_S = 90.0      # an open trade whose price cannot be read this long is set aside (Unsold Coins page)
@@ -778,6 +779,37 @@ class CandleMomo:
             for r in self._mx_rows.get(g) or []:
                 out.append(dict(r, _grp=g, _age=float(r.get("age") or 0) + shift))
         return out
+
+    def _from_trending(self, mint: str, pos: Dict[str, Any]) -> bool:
+        """The open trade's coin was fed from pump's Trending board (Trending feed, or Mixed's Trending turn)."""
+        f = self.feeds.get(mint)
+        if f is not None and str(f.origin) == "mixed-trending":
+            return True
+        return "Trending" in str(pos.get("src") or "")
+
+    async def _trend_check(self, mint: str, pos: Dict[str, Any]) -> None:
+        """Every TRENDING_CHECK_S (5 min) a held coin from the Trending feed is looked up on pump's Trending board;
+        no longer listed -> sold off (user 2026-11-29: HAKIMI sat an hour with no trade after it left Trending).
+        A board read that fails or comes back empty sells nothing (checked again in 5 min)."""
+        try:
+            if time.time() - float(self._mx_at.get("trending") or 0) > 30:
+                body = await asyncio.to_thread(__import__("src.data.fast_get", fromlist=["x"]).mayhem2_get,
+                                               TRENDING_URL, "candlemixedtre", 3.0)
+                rows = list((body or {}).get("entries") or []) if isinstance(body, dict) else []
+                if rows:
+                    self._mx_rows["trending"], self._mx_at["trending"] = rows, time.time()
+            rows = self._mx_rows.get("trending") or []
+            if not rows or time.time() - float(self._mx_at.get("trending") or 0) > 30:
+                return
+            if mint in {str(r.get("m") or "") for r in rows}:
+                return
+            if self.positions.get(mint) is not pos or pos.get("closing") or mint in self.busy:
+                return
+            pos["closing"] = True
+            self.note("warn", f"{pos.get('symbol') or mint[:6]} is no longer on pump's Trending board — selling it off.", mint)
+            await self._forced_exit(mint, f"left pump's Trending board (checked every {TRENDING_CHECK_S / 60:.0f} min) — sold off")
+        except Exception:
+            log.debug("trending check failed", exc_info=True)
 
     def _mixed_candidates(self, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Solana coins whose mint starts or ends with 'pump', New only under max age, a Mayhem coin only while
@@ -4031,6 +4063,10 @@ class CandleMomo:
                         > self.cfg.max_hold_s):
                     pos["closing"] = True
                     asyncio.ensure_future(self._forced_exit(mint, f"max hold {self.cfg.max_hold_s:.0f}s"))
+                if (not pos.get("closing") and mint not in self.busy and self._from_trending(mint, pos)
+                        and time.time() - float(pos.get("trend_chk") or pos.get("entry_ts") or time.time()) >= TRENDING_CHECK_S):
+                    pos["trend_chk"] = time.time()
+                    asyncio.ensure_future(self._trend_check(mint, pos))
                 left = self.idle_left(mint, pos)
                 if left is not None and left <= 0 and not pos.get("closing") and mint not in self.busy:
                     # no candle = nobody trades the coin: close it and let the next coin come (user 2026-11-18)

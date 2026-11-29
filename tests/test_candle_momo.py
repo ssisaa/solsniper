@@ -1770,3 +1770,30 @@ def test_two_sells_of_one_coin_book_it_once(monkeypatch, tmp_path):
                                          "manual": True, "symbol": "S"}, f"exit {i}") for i in range(2)])
     _a.run(go())
     assert "M" not in e.positions and len([t for t in e.store.trades(10) if t["mint"] == "M"]) == 1
+
+
+def test_held_trending_coin_sold_when_it_leaves_the_board(monkeypatch):
+    """HAKIMI 2026-11-29: a held Trending-feed coin no longer on pump's Trending board is sold off (5 min check)."""
+    import asyncio as _a
+    import time as _t
+    from src.signal import candle_momo as CM
+    e = CM.CandleMomo()
+    e.store = None
+    exits = []
+
+    async def fx(mint, why):
+        exits.append((mint, why))
+    monkeypatch.setattr(e, "_forced_exit", fx)
+    pos = {"mint": "H", "mode": "paper", "src": "Candles (Trending)", "entry_ts": _t.time() - 400, "symbol": "HAKIMI"}
+    e.positions["H"] = pos
+    assert e._from_trending("H", pos)
+    e._mx_rows["trending"], e._mx_at["trending"] = [{"m": "H"}, {"m": "X"}], _t.time()
+    _a.run(e._trend_check("H", pos))
+    assert not exits                                   # still listed: kept
+    e._mx_rows["trending"] = [{"m": "X"}]
+    _a.run(e._trend_check("H", pos))
+    assert exits and "left pump's Trending board" in exits[0][1]
+    exits.clear(); pos.pop("closing", None)
+    e._mx_rows["trending"] = []                        # failed / empty read: nothing sold
+    _a.run(e._trend_check("H", pos))
+    assert not exits

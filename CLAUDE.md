@@ -121,6 +121,13 @@ with no common candles, so no unit ratio — no L2 level and the reading fell ba
 the last measured ratio and, else, `Feed.ratio_fb` that the value loop sets from a fresh price read (chart candle at
 the read ÷ the lots' price that gives that value); `_other_chart_level` falls back to `lot_low` / `px`.
 
+**Held Trending coin sold once it leaves the board (2026-11-29, user's request)**: HAKIMI (Trending feed) was bought at
+18:14:54 and its chart then showed no candle for an hour (STALE, "last 3610 s ago"). The value loop now checks every
+`TRENDING_CHECK_S` 300 s (from the buy) whether an open trade fed from Trending (`_from_trending`: feed origin
+"mixed-trending" or the trade's src label) is still on pump's Trending board (`_trend_check`; uses the board copy if
+≤ 30 s old, else reads `TRENDING_URL`); not listed → `_forced_exit` "left pump's Trending board … — sold off". A failed
+or empty board read sells nothing. Paused coins are not checked (their own watch).
+
 **Feeds stuck on FALLBACK / STALE: the wallet list got the bot's IP refused by the public node (2026-11-28, user's
 request)**: Candles feeds were nearly always FALLBACK (pump_rest) / STALE with "ValueError: no stream trades yet". The
 trade stream (PumpPortal is off, so RPC logs on wss://api.mainnet-beta.solana.com only) was refused at connect with
