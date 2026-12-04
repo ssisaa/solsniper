@@ -229,7 +229,7 @@ class Config:
     lot_low_pct: float = 25.0
     lot_x_times: float = 1.0
     # pro_hold "Swing zag buy" (user 2026-11-27): how many trades one coin may get (then the next coin comes)
-    swing_trades: int = 3
+    swing_trades: int = 1
     idle_exit_s: float = 30.0                # an open trade whose coin printed no candle this long is closed (0 = off)
     loss_pause_n: int = 2                    # this many losing trades in a row -> no new trade for loss_pause_s (0 = off)
     loss_pause_s: float = 30.0               # ... then the newest coin of the source / feed is taken

@@ -4463,7 +4463,7 @@ function paintCandle(d){
       document.getElementById('cmPhPro').checked=c.pro_hold_pro_buy!==false;
       document.getElementById('cmLotLow').value=c.lot_low_pct!=null?c.lot_low_pct:25;
       document.getElementById('cmLotX').value=c.lot_x_times!=null?c.lot_x_times:1;
-      document.getElementById('cmSwingN').value=c.swing_trades!=null?c.swing_trades:3;
+      document.getElementById('cmSwingN').value=c.swing_trades!=null?c.swing_trades:1;
       cmLotLabel();
       document.querySelectorAll('.cm-feed').forEach(b=>{ b.checked=(b.dataset.feed===(c.auto_follow||'mayhem_board')); });
       document.getElementById('cmMints').value=(c.mints||[]).join(' ');
