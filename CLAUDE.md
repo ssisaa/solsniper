@@ -121,6 +121,14 @@ with no common candles, so no unit ratio — no L2 level and the reading fell ba
 the last measured ratio and, else, `Feed.ratio_fb` that the value loop sets from a fresh price read (chart candle at
 the read ÷ the lots' price that gives that value); `_other_chart_level` falls back to `lot_low` / `px`.
 
+**pro_hold "prev_15s_candle_buy" (2026-12-05, user's request)**: first-buy dropdown `pro_hold_first_at` = `prev15`
+(`_prev15` in candle_momo). 15 s candles are built from the 1 s candles (bucket = t // 15000). A: one lot per 15 s
+candle — once a 1 s low reaches the previous 15 s candle's low (`f.p15_touch`), buy the moment the 1 s close is back
+above it (`f.p15_done` = once per bucket). B: lot 1 not sold → the same rule in each next 15 s candle, one lot each,
+up to Max lots / Total cap. Buys skip SOL_OUTFLOW / Min reserve / far-below-high / cooldown (sig first + now_buy +
+gar); no start buy, ◆ BP / ▲ BUY → WAIT. Sell = the normal pro_hold take profit (`green_target()`, at once, floored).
+The user wrote "15-minute candle" once but "15-second" everywhere else and in the name — built as 15 s.
+
 **Held Trending coin sold once it leaves the board (2026-11-29, user's request)**: HAKIMI (Trending feed) was bought at
 18:14:54 and its chart then showed no candle for an hour (STALE, "last 3610 s ago"). The value loop now checks every
 `TRENDING_CHECK_S` 300 s (from the buy) whether an open trade fed from Trending (`_from_trending`: feed origin

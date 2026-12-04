@@ -1255,3 +1255,40 @@ def test_swing_zag_loss_is_not_reused(tmp_path, monkeypatch):
     assert not e.swing_left("NEW")
     e._evaluate(f, time.time())
     assert not [r for r in routed if r["side"] == "BUY"]
+
+
+def _p15_engine(tmp_path, monkeypatch, prev, cur):
+    """prev / cur: lists of (open, close, low) 1 s candles in the previous / current 15 s candle."""
+    from src.signal import candle_core as C
+    e, f, routed = _ph_first_engine(tmp_path, monkeypatch, 30)
+    e.cfg.pro_hold_first_at = "prev15"
+    book = f.books["pump_rest"]
+    book.rows.clear()
+    t0 = (int(time.time() * 1000) // 15000 - 1) * 15000
+    rows = [C.Candle(t=t0 + k * 1000, open=o, high=max(o, c), low=lo, close=c, volume=1, final=True)
+            for k, (o, c, lo) in enumerate(prev)]
+    rows += [C.Candle(t=t0 + 15000 + k * 1000, open=o, high=max(o, c), low=lo, close=c, volume=1,
+                      final=(k < len(cur) - 1)) for k, (o, c, lo) in enumerate(cur)]
+    book.merge(rows)
+    return e, f, routed
+
+
+def test_prev15_buys_when_price_dips_to_prev_15s_low_and_crosses_back(tmp_path, monkeypatch):
+    """prev_15s_candle_buy (user 2026-12-05): previous 15 s low 1.0; a 1 s low reaches it, then the price crosses up."""
+    e, f, routed = _p15_engine(tmp_path, monkeypatch, [(1.2, 1.1, 1.0), (1.1, 1.3, 1.1)], [(1.3, 1.05, 0.98)])
+    e._evaluate(f, time.time())
+    assert len([r for r in routed if r["side"] == "BUY"]) == 1 and "prev 15s candle" in routed[-1]["pro_why"]
+    e._evaluate(f, time.time())
+    assert len([r for r in routed if r["side"] == "BUY"]) == 1          # one lot per 15 s candle
+
+
+def test_prev15_waits_while_price_is_still_under_the_low(tmp_path, monkeypatch):
+    e, f, routed = _p15_engine(tmp_path, monkeypatch, [(1.2, 1.1, 1.0)], [(1.1, 0.95, 0.9)])
+    e._evaluate(f, time.time())
+    assert not [r for r in routed if r["side"] == "BUY"]                  # touched, not crossed back yet
+
+
+def test_prev15_no_buy_without_touching_the_low(tmp_path, monkeypatch):
+    e, f, routed = _p15_engine(tmp_path, monkeypatch, [(1.2, 1.1, 1.0)], [(1.1, 1.2, 1.05)])
+    e._evaluate(f, time.time())
+    assert not [r for r in routed if r["side"] == "BUY"]

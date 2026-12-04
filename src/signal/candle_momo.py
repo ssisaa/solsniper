@@ -1446,6 +1446,37 @@ class CandleMomo:
                        first=True, now_buy=True, gar=True, stop_px=float(prev.low))
         return True
 
+    def _prev15(self, f: Feed, live_rows: List[Candle], held: Optional[Dict[str, Any]], seen: float) -> bool:
+        """pro_hold "prev_15s_candle_buy" (user 2026-12-05). 15 s candles are built from the 1 s candles.
+        A: one lot per 15 s candle — once the 1 s price has dropped to the previous 15 s candle's low (a 1 s low at
+        or under it), buy the moment the price comes back up and crosses above that low.
+        B: lot 1 not sold yet -> the same rule in each next 15 s candle (the candle of the last lot becomes the
+        previous one), one lot per 15 s candle, up to Max lots / Total cap. Sells on profit as every pro_hold trade."""
+        B = 15000
+        c = live_rows[-1]
+        cur_b = c.t // B
+        prev = [x for x in live_rows if x.t // B == cur_b - 1]
+        if not prev:
+            return False
+        low15 = min(x.low for x in prev)
+        if getattr(f, "p15_b", None) != cur_b:
+            f.p15_b, f.p15_touch = cur_b, False
+        if getattr(f, "p15_done", None) == cur_b or f.mint in self.busy or f.mint in self.pending:
+            return False
+        if held is not None and held.get("closing"):
+            return False
+        if c.low <= low15:
+            f.p15_touch = True
+        if not (f.p15_touch and c.close > low15):
+            return False
+        f.p15_done = cur_b
+        n = len((held or {}).get("lots") or []) + 1 if held else 1
+        why = (f"prev 15s candle — dropped to its low {low15:.4g} and crossed back up ({c.close:.4g}): lot {n}"
+               + (" (lot 1 not sold yet)" if held else ""))
+        self._pro_emit(f, live_rows, "BUY", {"call": "BUY", "px": c.close, "why": why}, seen,
+                       first=True, now_buy=True, gar=True)
+        return True
+
     def stopped_state(self, mint: str) -> str:
         """'paused' / 'completed' when pump says so right now (board ≤ ~1 s old, or a mayhem-state read ≤ 5 s old,
         or the coin is on the Paused Coins watch); '' otherwise. No buy and no feed on such a coin (user 2026-11-20)."""
@@ -2154,8 +2185,9 @@ class CandleMomo:
         # every tag. No first-candle / green-after-red / ▲ BUY buys.
         bp_only = cfg.rule == "pro_hold" and cfg.pro_hold_first and cfg.pro_hold_first_at == "bp" and not pinned
         swing = self.swing_on() and not pinned
+        p15 = (cfg.rule == "pro_hold" and cfg.pro_hold_first and cfg.pro_hold_first_at == "prev15" and not pinned)
         if (cfg.rule == "pro_hold" and cfg.pro_hold_first and live_rows and not pinned and not sig_only and not bp_only
-                and not swing and not getattr(f, "first_done", False)
+                and not swing and not p15 and not getattr(f, "first_done", False)
                 and f.mint not in self.positions
                 and not (self._avoid_mayhem_for(f) and self.mayhem_of.get(f.mint) is None and not f.board_state)):
             # pro_hold: a NEW coin is bought on its first GREEN candle (user's choice 2026-11-14; first candle on
@@ -2220,6 +2252,8 @@ class CandleMomo:
                     return
         held_now = self.positions.get(f.mint)
         if swing and len(live_rows) >= 2 and self._swing(f, live_rows, held_now, seen):
+            return
+        if p15 and len(live_rows) >= 2 and self._prev15(f, live_rows, held_now, seen):
             return
         if swing and held_now is not None and live_rows and not held_now.get("closing") and f.mint not in self.busy:
             # Swing zag stop loss (user 2026-11-27): the price goes under the low of the red candle before the
@@ -2318,7 +2352,7 @@ class CandleMomo:
         was_buy = bool(getattr(f, "pro_was_buy", False))
         f.pro_was_buy = a.get("call") == "BUY"
         if (a.get("call") == "BUY" and cfg.rule == "pro_hold" and cfg.pro_hold_first
-                and cfg.pro_hold_first_at in ("gar_low", "swing") and not pinned):
+                and cfg.pro_hold_first_at in ("gar_low", "swing", "prev15") and not pinned):
             # "buy green after red – low below" decides every buy (user 2026-11-18: Cyber's L2 came from ▲ BUY 15 %
             # below L1 and L3 from ◆ BP 3 % below L2, with Lotlow 33 % / xtimes 2): no ◆ BP / ▲ BUY buy at all
             a = {"call": "WAIT"}
