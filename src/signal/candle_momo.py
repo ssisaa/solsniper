@@ -3412,6 +3412,25 @@ class CandleMomo:
         out: Dict[str, Any] = {"minProfit": tgt, "minProfitFrom": tgt_from, "profitOnly": bool(cfg.sell_only_in_profit)}
         if cfg.rule == "pro_hold":
             out.update({"profitOnly": True, "pro": True})
+            mode = cfg.pro_hold_first_at if cfg.pro_hold_first and mint not in (cfg.mints or []) else ""
+            if mode == "prev15":
+                # the Entry text said "lot 1 on Botpredict's BUY" for this rule too (ROG 2026-12-05)
+                lvl = ""
+                rows = f.books[f.using].rows if f is not None and f.using else []
+                if rows:
+                    cb = rows[-1].t // 15000
+                    prev = [x for x in rows if x.t // 15000 == cb - 1]
+                    if prev:
+                        low15 = min(x.low for x in prev)
+                        lvl = (f" — previous 15s low {low15:.4g}, now {rows[-1].close:.4g}"
+                               + (" (touched: buys on the cross back up)" if getattr(f, "p15_b", None) == cb and getattr(f, "p15_touch", False) else "")
+                               + (" (bought in this 15s candle)" if getattr(f, "p15_done", None) == cb else ""))
+                n = len((held or {}).get("lots") or []) if held else 0
+                out["entry"] = (f"prev_15s_candle_buy: lot {n + 1} when a 1s low reaches the previous 15s candle's low and "
+                                f"the price crosses back above it; one lot per 15s candle (Max lots {cfg.max_ladder_buys}, "
+                                f"Total cap {cfg.ladder_max_total_sol:g} SOL)" + lvl)
+            elif mode == "swing":
+                out["entry"] = ("" if held else "Swing zag: one lot on the green candle after a red; stop under the red's low")
             if held:
                 up = self.reading(mint)[2]
                 n = len(held.get("lots") or []) or 1
@@ -3419,10 +3438,14 @@ class CandleMomo:
                 lot = self._lot_base(held.get("mode") or cfg.mode)
                 cap_lots = n + int((room + 1e-9) // lot) if lot > 0 else n
                 limit = min(int(cfg.max_ladder_buys), cap_lots)
-                if n >= int(cfg.max_ladder_buys):
+                if mode == "swing":
+                    out["entry"] = "Swing zag: one lot per trade — no adds"
+                elif n >= int(cfg.max_ladder_buys):
                     out["entry"] = f"Max lots {cfg.max_ladder_buys} reached ({n} lots)"
                 elif room < 0.001:
                     out["entry"] = f"Total cap {cfg.ladder_max_total_sol:g} SOL reached ({n} lots)"
+                elif mode == "prev15":
+                    pass                                         # the 15s rule's text, set above
                 else:
                     out["entry"] = (f"pro_hold: buy {n + 1} on the next signal — lots {n}/{limit} "
                                     f"(Max lots {cfg.max_ladder_buys}, Total cap {cfg.ladder_max_total_sol:g} SOL allows {cap_lots}"
@@ -3437,6 +3460,9 @@ class CandleMomo:
                 from src.signal import botpredict as BPm
                 if mint in (cfg.mints or []):
                     out["entry"] = "pinned coin: lot 1 on the chart's ▲ BUY (Pro Trader call); sells on profit"
+                    out["exit"] = "—"
+                    return out
+                if mode in ("prev15", "swing"):
                     out["exit"] = "—"
                     return out
                 extra = [x for x, on in (("a new coin's first candle", cfg.pro_hold_first),

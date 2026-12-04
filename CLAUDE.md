@@ -134,6 +134,9 @@ above it (`f.p15_done` = once per bucket). B: lot 1 not sold → the same rule i
 up to Max lots / Total cap. Buys skip SOL_OUTFLOW / Min reserve / far-below-high / cooldown (sig first + now_buy +
 gar); no start buy, ◆ BP / ▲ BUY → WAIT. Sell = the normal pro_hold take profit (`green_target()`, at once, floored).
 The user wrote "15-minute candle" once but "15-second" everywhere else and in the name — built as 15 s.
+Entry hint (2026-12-05, ROG screenshot): the chart's "Entry ▸" text said "pro_hold: lot 1 on Botpredict's BUY" for this
+rule and Swing zag; `_hint` now describes prev15 (next lot no., previous 15s low, price now, touched / bought in this
+15 s candle) and Swing zag. The ◆ BP / BP BUY tags on the chart are Botpredict's replay, not this rule's buys.
 
 **Held Trending coin sold once it leaves the board (2026-11-29, user's request)**: HAKIMI (Trending feed) was bought at
 18:14:54 and its chart then showed no candle for an hour (STALE, "last 3610 s ago"). The value loop now checks every
