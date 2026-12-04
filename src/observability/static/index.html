@@ -1309,7 +1309,7 @@ header nav.nav .navbtn[hidden]{display:none}
         </div>
         <div class="m2-box cm-chartbox" id="cmChartBox">
           <div class="cm-cbar">
-            <div class="cm-ctitle"><h3>1s chart</h3><select id="cmChartSel" title="Coin"></select><a id="cmChartLink" target="_blank" rel="noopener" title="Open on pump.fun">↗</a></div>
+            <div class="cm-ctitle"><h3 id="cmChartTitle">1s chart</h3><select id="cmChartSel" title="Coin"></select><select id="cmChartTf" title="Candle size: 1-second candles, or 15-second candles built from them"><option value="1">1s</option><option value="15">15s</option></select><a id="cmChartLink" target="_blank" rel="noopener" title="Open on pump.fun">↗</a></div>
             <div class="cm-cact">
               <button type="button" class="cm-act buy" id="cmEntryBtn" title="Buy now, one click, no popup: opens a trade, or adds one lot to the open one (paper or LIVE as the Candles mode)">+ Entry</button>
               <button type="button" class="cm-act sell" id="cmExitBtn" title="Sell every lot now, one click, no popup, at any price">Exit all</button>
@@ -5042,6 +5042,24 @@ function cmChartFromSnapshot(d){
   document.getElementById('cmEntryBtn').disabled=!want;
   document.getElementById('cmEntryBtn').textContent=held?'+ Entry (add lot)':'+ Entry';
 }
+// 1s / 15s candles (user 2026-12-05): 15s candles are built here from the 1s candles (open = first open, close =
+// last close, high / low over the 15 s, volume summed); the choice is remembered in this browser.
+let _cmTf=1; try{ _cmTf=Number(localStorage.getItem('cmChartTf'))===15?15:1; }catch(e){}
+function cmTfCandles(cs){
+  if(_cmTf!==15) return cs;
+  const B=_cmTf*1000, out=[];
+  for(const x of cs){
+    const t=Math.floor(x.t/B)*B, b=out[out.length-1];
+    if(b&&b.t===t){ b.h=Math.max(b.h,x.h); b.l=Math.min(b.l,x.l); b.c=x.c; b.f=x.f; b.v=(b.v||0)+(x.v||0); }
+    else out.push({t, o:x.o, h:x.h, l:x.l, c:x.c, v:x.v||0, f:x.f});
+  }
+  return out;
+}
+function cmTfApply(){
+  const sel=document.getElementById('cmChartTf'); if(sel) sel.value=String(_cmTf);
+  const h=document.getElementById('cmChartTitle'); if(h) h.textContent=_cmTf+'s chart';
+  _cmChart.candles=cmTfCandles(_cmChart.raw||[]);
+}
 async function cmLoadChart(){
   if(_cmChart.busy||!_cmChart.mint){ if(!_cmChart.mint){ const m=document.getElementById('cmChartMsg'); if(m){ m.hidden=false; m.textContent='Waiting for a coin…'; } } return; }
   _cmChart.busy=true;
@@ -5050,7 +5068,7 @@ async function cmLoadChart(){
     const [c,k]=await Promise.all([fetch('/api/candles?ctx=candle&mint='+encodeURIComponent(mint),{cache:'no-store'}).then(r=>r.json()),
                                    fetch('/api/candle/marks?mint='+encodeURIComponent(mint),{cache:'no-store'}).then(r=>r.json())]);
     if(mint!==_cmChart.mint) return;
-    _cmChart.candles=(c.candles||[]).filter(x=>x.o>0&&x.c>0); _cmChart.marks=k; _cmChart.pro=c.pro||null; _cmChart.bp=c.bp||null;
+    _cmChart.raw=(c.candles||[]).filter(x=>x.o>0&&x.c>0); _cmChart.candles=cmTfCandles(_cmChart.raw); _cmChart.marks=k; _cmChart.pro=c.pro||null; _cmChart.bp=c.bp||null;
     paintDesk(document.getElementById('cmDesk'), _cmChart.pro, c.bp||null);
     const h=(k&&k.hint)||{};
     const he=document.getElementById('cmHintEntry'), hx=document.getElementById('cmHintExit');
@@ -5304,6 +5322,8 @@ async function cmManual(action){
   cv.addEventListener('mouseleave',()=>{ _cmChart.hover=null; cmDrawChart(); });
   czAttach('cm', cv, cmDrawChart, ()=>_cmChart.candles||[]);
   try{ new ResizeObserver(()=>cmDrawChart()).observe(cv.parentElement); }catch(e){ window.addEventListener('resize', cmDrawChart); }
+  cmTfApply();
+  document.getElementById('cmChartTf').addEventListener('change',e=>{ _cmTf=Number(e.target.value)===15?15:1; try{ localStorage.setItem('cmChartTf', String(_cmTf)); }catch(_e){} _cz.cm.endT=null; cmTfApply(); cmDrawChart(); });
   document.getElementById('cmChartSel').addEventListener('change',e=>{ _cmChart.sel=e.target.value; _cmChart.mint=e.target.value; _cmChart.candles=[]; _cz.cm.endT=null; _cmChart.marks=null; cmDrawChart(); cmLoadChart(); });
   document.getElementById('cmEntryBtn').addEventListener('click',()=>cmManual('entry'));
   document.getElementById('cmExitBtn').addEventListener('click',()=>cmManual('exit'));

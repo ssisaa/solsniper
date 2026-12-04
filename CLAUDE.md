@@ -121,6 +121,12 @@ with no common candles, so no unit ratio — no L2 level and the reading fell ba
 the last measured ratio and, else, `Feed.ratio_fb` that the value loop sets from a fresh price read (chart candle at
 the read ÷ the lots' price that gives that value); `_other_chart_level` falls back to `lot_low` / `px`.
 
+**Candles chart 1s / 15s (2026-12-05, user's request)**: dropdown `#cmChartTf` next to the coin select on the Candles
+chart. 15s = `cmTfCandles` groups the 1s candles from `/api/candles?ctx=candle` in the browser (open first, close last,
+high / low over the 15 s, volume summed); the raw 1s list stays in `_cmChart.raw`, the choice in localStorage
+(`cmChartTf`). Title follows ("15s chart"). Lot / signal marks are placed by time; the Pro Trader lines (EMA / VWAP /
+RSI) are still 1s values read at each 15 s candle's start. The engine still trades on 1s candles.
+
 **pro_hold "prev_15s_candle_buy" (2026-12-05, user's request)**: first-buy dropdown `pro_hold_first_at` = `prev15`
 (`_prev15` in candle_momo). 15 s candles are built from the 1 s candles (bucket = t // 15000). A: one lot per 15 s
 candle — once a 1 s low reaches the previous 15 s candle's low (`f.p15_touch`), buy the moment the 1 s close is back
