@@ -158,9 +158,6 @@ drops the feed; a held coin that completes is sold off (existing), a paused one 
 Loss = no reuse (2026-11-28, user's request: LaMisery bought again after −14 % and then −50 % stop losses): a trade
 on the coin closed with net SOL < 0 (paper or live) puts it in `self.swing_lost` (in memory) — `swing_left` is False,
 the next coin comes; only winning trades reuse the coin, up to Swing trades.
-One trade per coin (2026-12-05, user's request: "Loss or Gain, don't reuse"; Lucky / WGBC / CAPICOIN / HELLCAT were traded
-2–3 times): `swing_trades` default is now 1 (config set to 1, page default 1) — after any close the feed moves to the
-newest coin. Raise Swing trades on the Candles page to reuse winners again.
 
 **Max hold without the 1 h cap (2026-11-27, user's request)**: Candles page "Max hold s" refused 36000
 ("max_hold_s: 36000.0 outside 0..3600"). The range in `candle_core` is now 0..1e10 s and the page input has max
