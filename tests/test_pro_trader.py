@@ -715,10 +715,11 @@ def test_gar_needs_a_red_before(tmp_path, monkeypatch):
     assert not [r for r in routed if "green after red" in r.get("pro_why", "")]
 
 
-def test_gar_starts_with_a_buy_at_the_start(tmp_path, monkeypatch):
+def test_gar_has_no_start_buy(tmp_path, monkeypatch):
+    """user 2026-12-06: lot 1 of "green after red" waits for a green after a red (no buy at first sight)."""
     e, f, routed = _gar_engine(tmp_path, monkeypatch, [(1.0, 1.0)])       # chart just started
     e._evaluate(f, time.time())
-    assert len(routed) == 1 and "bought at the start" in routed[0]["pro_why"] and routed[0]["first"]
+    assert not routed
 
 
 def test_gar_signal_skips_cooldown_and_entry_checks(tmp_path, monkeypatch):
@@ -730,11 +731,11 @@ def test_gar_signal_skips_cooldown_and_entry_checks(tmp_path, monkeypatch):
     assert e._entry_filters("NEW", first=True, now_buy=True)[0] == ""
 
 
-def test_gar_always_buys_at_the_start_even_with_history(tmp_path, monkeypatch):
-    e, f, routed = _gar_engine(tmp_path, monkeypatch, [(1.0, 1.0)] * 6)        # older chart, flat, no red
+def test_gar_lot1_on_first_green_after_red_even_with_history(tmp_path, monkeypatch):
+    e, f, routed = _gar_engine(tmp_path, monkeypatch, [(2.0, 2.0)] * 5 + [(2.0, 1.5), (1.5, 1.6)])  # red, then green
     f.age = 500
     e._evaluate(f, time.time())
-    assert len(routed) == 1 and "bought at the start" in routed[0]["pro_why"] and routed[0]["gar"]
+    assert len(routed) == 1 and "green after red" in routed[0]["pro_why"] and routed[0]["gar"]
 
 
 def test_pro_hold_adds_stop_at_max_lots(tmp_path, monkeypatch):
@@ -946,11 +947,11 @@ def test_gar_low_lot3_must_be_below_lot2(tmp_path, monkeypatch):
     assert len([r for r in routed if r["side"] == "BUY"]) == 1
 
 
-def test_gar_low_starts_with_a_buy_and_plain_gar_is_unchanged(tmp_path, monkeypatch):
+def test_gar_low_has_no_start_buy_and_plain_gar_is_unchanged(tmp_path, monkeypatch):
     e, f, routed = _gar_engine(tmp_path, monkeypatch, [(1.0, 1.0)])
     e.cfg.pro_hold_first_at = "gar_low"
     e._evaluate(f, time.time())
-    assert len(routed) == 1 and "bought at the start" in routed[0]["pro_why"]
+    assert not routed
     # plain "gar": a green after a red above lot 1's low still adds while the trade is in a loss
     e, f, routed = _garl(tmp_path, monkeypatch, [(1.0, 2.0, 1.0, 2.0), (2.0, 2.0, 1.4, 1.5), (1.5, 1.6, 1.5, 1.6)],
                          [{"n": 1, "k": 0}])
@@ -1330,3 +1331,21 @@ def test_take_profit_sell_never_shares_the_buy_signal_id(tmp_path, monkeypatch):
     e._pro_emit(f, rows, "SELL", {"call": "SELL", "px": 1.2, "why": "t"}, now + 1.2)
     ids = [r["id"] for r in routed]
     assert len(ids) == 3 and len(set(ids)) == 3
+
+
+def test_gar_lot1_reads_15s_candles(tmp_path, monkeypatch):
+    """STENKS 2026-12-06: on 15 s candles a 1 s green after a 1 s red inside a red 15 s candle is no buy."""
+    from src.signal import candle_core as C
+    e, f, routed = _gar_engine(tmp_path, monkeypatch, [(1.0, 1.0)])
+    e.cfg.candle_tf_s = 15
+    book = f.books["pump_rest"]
+    book.rows.clear()
+    t0 = (int(time.time() * 1000) // 15000 - 1) * 15000
+    # previous 15 s candle green (1.0 -> 1.2); this 15 s candle red so far, its last 1 s candles red then green
+    rows = [C.Candle(t=t0 + k * 1000, open=1.0 + k * 0.01, high=1.0 + (k + 1) * 0.01, low=1.0 + k * 0.01,
+                     close=1.0 + (k + 1) * 0.01, volume=1, final=True) for k in range(15)]
+    rows += [C.Candle(t=t0 + 15000, open=1.15, high=1.15, low=0.9, close=0.9, volume=1, final=True),
+             C.Candle(t=t0 + 16000, open=0.9, high=0.95, low=0.9, close=0.95, volume=1, final=False)]
+    book.merge(rows)
+    e._evaluate(f, time.time())
+    assert not [r for r in routed if r["side"] == "BUY"]

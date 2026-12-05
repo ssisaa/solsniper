@@ -2229,7 +2229,12 @@ class CandleMomo:
             if not hasattr(f, "first_t0"):
                 f.first_t0, f.first_age0 = now, f.age
             age_now = None if f.first_age0 is None else float(f.first_age0) + (now - f.first_t0)
-            if cfg.pro_hold_first_at in ("now", "gar", "gar_low"):
+            if cfg.pro_hold_first_at in ("gar", "gar_low"):
+                # "buy green after red" (user 2026-12-06, STENKS on 15 s candles: L1 was bought at first sight inside a
+                # red candle): no start buy any more — lot 1 waits for a green after a red on the chart's candle size
+                # (_gar below, flat entry). Replaces "gar always starts with a buy" (2026-11-14).
+                f.first_done = True
+            elif cfg.pro_hold_first_at == "now":
                 # "at once (0.00%)" (user 2026-11-14): every coin Candles is given is bought the first time its chart
                 # is read — before any move, whatever its age or candle count. Only the Mayhem check, Kill / Pause
                 # and the live gates can still stop it.
@@ -2245,7 +2250,7 @@ class CandleMomo:
                                                             + (" whose low is below the last lot's" if cfg.pro_hold_first_at == "gar_low" else "")},
                                seen, first=True, now_buy=True, gar=gar)
                 return
-            if cfg.pro_hold_first_at == "flat":
+            elif cfg.pro_hold_first_at == "flat":
                 # "no candles yet (0.00%)" (user 2026-11-14): the chart has only its price line — one reading, no
                 # candle body, 0.00%. Bought right then. While the first candle is still forming and has moved, it
                 # waits for a flat reading; once a second candle exists the moment is gone (no first buy).

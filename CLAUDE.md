@@ -129,6 +129,12 @@ Swing zag incl. its stop level), so "candle" means the chosen size; a bucket is 
 prev_15s_candle_buy keeps its own 15 s logic on the 1s rows (`live_1s`). Take profit still reads the live price. Signal
 ids / `lot_t` / `candleTs` are the bucket start, so one signal per bucket. Only 1s and 15s are offered on the page.
 
+**Green after red: no start buy (2026-12-06, user's request)**: STENKS on 15 s candles, gar_low: L1 was bought at
+23:21:22 "bought at the start" inside a red 15 s candle — gar / gar_low always bought once at first sight (2026-11-14).
+Now neither has a start buy: `first_done` is set and lot 1 is `_gar`'s flat entry, a green after a red on the chart's
+candle size (`live_rows` = `_tf_rows`), coin under its high. The first-buy chain is now one if / elif (gar | now | flat |
+age | green), so gar never falls into the "first green" buy. Page tooltip / toast say so.
+
 **Take profit refused as DUPLICATE in the buy's candle (2026-12-05, user's request)**: BRAINROT (15 s candles) bought
 at 18:35:10, take profit fired at 18:35:13 (+38.3 %) and 18:35:14 (+43.8 %) but both were skipped DUPLICATE: `_pro_emit`
 gave every signal `signal_id(mint, candle_t, "pro")`, so a SELL in the same candle as the BUY had the BUY's id (also a
