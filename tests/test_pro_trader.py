@@ -1317,3 +1317,16 @@ def test_entry_rules_read_the_chosen_candle_size(tmp_path, monkeypatch):
     e._evaluate(f, time.time())
     buys = [r for r in routed if r["side"] == "BUY"]
     assert len(buys) == 1 and buys[0]["candleTs"] == t0 + 30000           # bought on the 15 s candle
+
+
+def test_take_profit_sell_never_shares_the_buy_signal_id(tmp_path, monkeypatch):
+    """BRAINROT 2026-12-05 (15 s candles): lot 1 and its +38 % take profit fell in the same candle, the SELL got the
+    BUY's id and was refused as DUPLICATE until the next candle. A SELL has its own id, each try a new one."""
+    e, f, routed = _p15_engine(tmp_path, monkeypatch, [(1.2, 1.1, 1.0)], [(1.1, 1.2, 1.0)])
+    rows = f.books["pump_rest"].rows
+    now = time.time()
+    e._pro_emit(f, rows, "BUY", {"call": "BUY", "px": 1.2, "why": "t"}, now)
+    e._pro_emit(f, rows, "SELL", {"call": "SELL", "px": 1.2, "why": "t"}, now + 0.2)
+    e._pro_emit(f, rows, "SELL", {"call": "SELL", "px": 1.2, "why": "t"}, now + 1.2)
+    ids = [r["id"] for r in routed]
+    assert len(ids) == 3 and len(set(ids)) == 3

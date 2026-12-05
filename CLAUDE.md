@@ -129,6 +129,14 @@ Swing zag incl. its stop level), so "candle" means the chosen size; a bucket is 
 prev_15s_candle_buy keeps its own 15 s logic on the 1s rows (`live_1s`). Take profit still reads the live price. Signal
 ids / `lot_t` / `candleTs` are the bucket start, so one signal per bucket. Only 1s and 15s are offered on the page.
 
+**Take profit refused as DUPLICATE in the buy's candle (2026-12-05, user's request)**: BRAINROT (15 s candles) bought
+at 18:35:10, take profit fired at 18:35:13 (+38.3 %) and 18:35:14 (+43.8 %) but both were skipped DUPLICATE: `_pro_emit`
+gave every signal `signal_id(mint, candle_t, "pro")`, so a SELL in the same candle as the BUY had the BUY's id (also a
+refused sell try blocked the next try in that candle). The first new id came with the next 15 s candle (18:35:15, +18.7 %),
+when the curve read gave 0.00442 < break-even. Another BRAINROT at 18:37 lost 20 s the same way. Now a SELL id is
+`"pro-sell-<seen ms>"` (every try new; busy / pending / closing still stop double sells) and the candle rules' SELL id is
+`rule + "-sell"`; BUY ids unchanged (one per candle). Hit 1s candles too (a sell in the buy's second).
+
 **Candles chart 1s / 15s (2026-12-05, user's request)**: dropdown `#cmChartTf` next to the coin select on the Candles
 chart. 15s = `cmTfCandles` groups the 1s candles from `/api/candles?ctx=candle` in the browser (open first, close last,
 high / low over the 15 s, volume summed); the raw 1s list stays in `_cmChart.raw`, the choice in localStorage

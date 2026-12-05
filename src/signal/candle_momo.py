@@ -2437,7 +2437,11 @@ class CandleMomo:
                   low_ref: Optional[float] = None, stop_px: Optional[float] = None) -> None:
         cur = rows[-1]
         lag_ms = (seen - (cur.t + (self._tf_ms() if self.cfg.rule == "pro_hold" else 1000)) / 1000.0) * 1000.0
-        sig = {"id": signal_id(f.mint, cur.t, "pro"), "mint": f.mint, "ts": round(seen * 1000),
+        # a SELL never shares the BUY's id (one candle bought and its take profit in the same candle = DUPLICATE —
+        # BRAINROT 2026-12-05: +38 % sell refused, 15 s candles) nor a refused earlier try's: every sell try is new
+        sid = (signal_id(f.mint, cur.t, "pro") if side == "BUY"
+               else signal_id(f.mint, cur.t, f"pro-sell-{int(seen * 1000)}"))
+        sig = {"id": sid, "mint": f.mint, "ts": round(seen * 1000),
                "side": side, "open": cur.open, "prevClose": rows[-2].close if len(rows) >= 2 else cur.open,
                "close": cur.close, "first": first, "now_buy": now_buy, "gar": gar, "low_ref": low_ref, "stop_px": stop_px,
                "ref": cur.open, "deltaPct": round((cur.close / cur.open - 1) * 100, 4) if cur.open else 0.0,
@@ -2476,7 +2480,8 @@ class CandleMomo:
             if not side:
                 continue
             lag_ms = (seen - (cur.t + (1000 if cur.final else 0)) / 1000.0) * 1000.0
-            sig = {"id": signal_id(f.mint, cur.t, cfg.rule), "mint": f.mint, "ts": round(seen * 1000),
+            sig = {"id": signal_id(f.mint, cur.t, cfg.rule if side == "BUY" else cfg.rule + "-sell"),
+                   "mint": f.mint, "ts": round(seen * 1000),
                    "side": side, "open": cur.open, "prevClose": prev.close if prev else None, "close": cur.close,
                    "ref": ref, "deltaPct": delta, "candleTs": cur.t, "rule": cfg.rule, "provider": f.using,
                    "feedLagMs": round(lag_ms), "symbol": f.symbol, "seen": seen}
