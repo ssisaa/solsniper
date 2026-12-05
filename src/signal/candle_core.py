@@ -230,6 +230,9 @@ class Config:
     lot_x_times: float = 1.0
     # pro_hold "Swing zag buy" (user 2026-11-27): how many trades one coin may get (then the next coin comes)
     swing_trades: int = 3
+    # candle size (s) the pro_hold first-buy / entry rules read (user 2026-12-05): 1 = 1s candles; 15 = 15s candles
+    # built from the 1s ones; set from the Candles chart's candle-size dropdown
+    candle_tf_s: int = 1
     idle_exit_s: float = 30.0                # an open trade whose coin printed no candle this long is closed (0 = off)
     loss_pause_n: int = 2                    # this many losing trades in a row -> no new trade for loss_pause_s (0 = off)
     loss_pause_s: float = 30.0               # ... then the newest coin of the source / feed is taken
@@ -253,7 +256,7 @@ _LIMITS: Dict[str, Tuple[float, float]] = {
     "max_slippage_bps": (1, 10000), "priority_fee_micro_lamports": (0, 10_000_000),
     "compute_units": (10_000, 1_400_000), "fill_lag_ms": (0, 10000), "max_trade_sol": (0.0001, 5),
     "max_open_sol_per_mint": (0.0001, 5), "max_daily_loss_sol": (0.0001, 100), "max_mints": (0, 10),
-    "min_age_s": (0, 86400), "max_age_s": (1, 864000), "max_hold_s": (0, 1e10), "loss_pause_n": (0, 20), "idle_exit_s": (0, 3600), "lot_low_pct": (0, 1000), "lot_x_times": (1, 10), "swing_trades": (1, 10), "loss_pause_s": (0, 3600), "max_ladder_buys": (1, 20), "min_red_count_to_ladder": (1, 20), "reds_per_lot": (1, 20),
+    "min_age_s": (0, 86400), "max_age_s": (1, 864000), "max_hold_s": (0, 1e10), "loss_pause_n": (0, 20), "idle_exit_s": (0, 3600), "lot_low_pct": (0, 1000), "lot_x_times": (1, 10), "swing_trades": (1, 10), "candle_tf_s": (1, 3600), "loss_pause_s": (0, 3600), "max_ladder_buys": (1, 20), "min_red_count_to_ladder": (1, 20), "reds_per_lot": (1, 20),
     "ladder_max_total_sol": (0.0001, 5), "sell_on_green_confirm": (1, 10), "stop_loss_pct": (0, 100), "min_profit_pct": (-50, 1000), "min_reserve_sol": (0, 100), "max_entry_red_pct": (0, 100), "inflow_window_s": (0, 60),
     "max_below_peak_pct": (0, 99.9), "pinned_min_profit_pct": (0.1, 100), "exit_reserve_sol": (0, 100), "mixed_idle_s": (5, 3600),
 }

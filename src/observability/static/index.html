@@ -1309,7 +1309,7 @@ header nav.nav .navbtn[hidden]{display:none}
         </div>
         <div class="m2-box cm-chartbox" id="cmChartBox">
           <div class="cm-cbar">
-            <div class="cm-ctitle"><h3 id="cmChartTitle">1s chart</h3><select id="cmChartSel" title="Coin"></select><select id="cmChartTf" title="Candle size: 1-second candles, or 15-second candles built from them"><option value="1">1s</option><option value="15">15s</option></select><a id="cmChartLink" target="_blank" rel="noopener" title="Open on pump.fun">↗</a></div>
+            <div class="cm-ctitle"><h3 id="cmChartTitle">1s chart</h3><select id="cmChartSel" title="Coin"></select><select id="cmChartTf" title="Candle size for the chart AND the pro_hold first-buy rules (green after red, first green, ▲ BUY, ◆ BP, Swing zag …): 1-second candles, or 15-second candles built from them"><option value="1">1s</option><option value="15">15s</option></select><a id="cmChartLink" target="_blank" rel="noopener" title="Open on pump.fun">↗</a></div>
             <div class="cm-cact">
               <button type="button" class="cm-act buy" id="cmEntryBtn" title="Buy now, one click, no popup: opens a trade, or adds one lot to the open one (paper or LIVE as the Candles mode)">+ Entry</button>
               <button type="button" class="cm-act sell" id="cmExitBtn" title="Sell every lot now, one click, no popup, at any price">Exit all</button>
@@ -4451,6 +4451,7 @@ function paintCandle(d){
   if(!_cmCfg || document.activeElement==null || !document.activeElement.closest || !document.activeElement.closest('#view-candle .m2-ctl')){
     if(JSON.stringify(_cmCfg)!==JSON.stringify(c)){
       _cmCfg=c;
+      { const v=Number(c.candle_tf_s)===15?15:1; if(v!==_cmTf){ _cmTf=v; try{ localStorage.setItem('cmChartTf', String(v)); }catch(_e){} cmTfApply(); cmDrawChart(); } }
       document.getElementById('cmRuleSel').value=c.rule||'own_candle';
       document.getElementById('cmDelta').value=c.min_delta_pct;
       document.getElementById('cmSize').value=c.buy_size_sol;
@@ -5323,7 +5324,7 @@ async function cmManual(action){
   czAttach('cm', cv, cmDrawChart, ()=>_cmChart.candles||[]);
   try{ new ResizeObserver(()=>cmDrawChart()).observe(cv.parentElement); }catch(e){ window.addEventListener('resize', cmDrawChart); }
   cmTfApply();
-  document.getElementById('cmChartTf').addEventListener('change',e=>{ _cmTf=Number(e.target.value)===15?15:1; try{ localStorage.setItem('cmChartTf', String(_cmTf)); }catch(_e){} _cz.cm.endT=null; cmTfApply(); cmDrawChart(); });
+  document.getElementById('cmChartTf').addEventListener('change',e=>{ _cmTf=Number(e.target.value)===15?15:1; try{ localStorage.setItem('cmChartTf', String(_cmTf)); }catch(_e){} _cz.cm.endT=null; cmTfApply(); cmDrawChart(); cmPost({candle_tf_s:_cmTf}, 'Candle size '+_cmTf+'s — chart and the pro_hold first-buy rules now use '+_cmTf+'s candles'); });
   document.getElementById('cmChartSel').addEventListener('change',e=>{ _cmChart.sel=e.target.value; _cmChart.mint=e.target.value; _cmChart.candles=[]; _cz.cm.endT=null; _cmChart.marks=null; cmDrawChart(); cmLoadChart(); });
   document.getElementById('cmEntryBtn').addEventListener('click',()=>cmManual('entry'));
   document.getElementById('cmExitBtn').addEventListener('click',()=>cmManual('exit'));

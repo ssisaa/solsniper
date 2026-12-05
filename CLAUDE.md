@@ -121,6 +121,14 @@ with no common candles, so no unit ratio — no L2 level and the reading fell ba
 the last measured ratio and, else, `Feed.ratio_fb` that the value loop sets from a fresh price read (chart candle at
 the read ÷ the lots' price that gives that value); `_other_chart_level` falls back to `lot_low` / `px`.
 
+**pro_hold entry rules on the chart's candle size (2026-12-05, user's request)**: the Candles chart's candle-size
+dropdown now also sets `candle_tf_s` (Candles config, 1–3600; page posts it on change and follows it on load). In
+`_pro_evaluate` the 1s rows are grouped by `_tf_rows` (`_tf_ms`) before every first-buy / entry rule (now, flat, start,
+first green, gar, gar_low, ▲ BUY / ◆ BP reads — Pro Trader / Botpredict then see 15 s candles they were not trained on —
+Swing zag incl. its stop level), so "candle" means the chosen size; a bucket is final once its time is over.
+prev_15s_candle_buy keeps its own 15 s logic on the 1s rows (`live_1s`). Take profit still reads the live price. Signal
+ids / `lot_t` / `candleTs` are the bucket start, so one signal per bucket. Only 1s and 15s are offered on the page.
+
 **Candles chart 1s / 15s (2026-12-05, user's request)**: dropdown `#cmChartTf` next to the coin select on the Candles
 chart. 15s = `cmTfCandles` groups the 1s candles from `/api/candles?ctx=candle` in the browser (open first, close last,
 high / low over the 15 s, volume summed); the raw 1s list stays in `_cmChart.raw`, the choice in localStorage

@@ -1418,6 +1418,32 @@ class CandleMomo:
         """Open trades that are not on the Paused Coins watch: a paused coin never blocks the next coin."""
         return {m: p for m, p in self.positions.items() if not p.get("paused_at")}
 
+    def _tf_ms(self) -> int:
+        """Candle size the pro_hold entry rules read, in ms (Candles chart dropdown; 1s = 1000)."""
+        try:
+            return max(1000, int(float(self.cfg.candle_tf_s or 1)) * 1000)
+        except Exception:
+            return 1000
+
+    def _tf_rows(self, rows: List[Candle], now_ms: Optional[int] = None) -> List[Candle]:
+        """1s candles grouped into the chosen candle size: open = first open, close = last close, high / low over the
+        bucket, volume summed; a bucket is final once its time is over (the last one is the candle still forming)."""
+        B = self._tf_ms()
+        if B <= 1000:
+            return rows
+        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+        out: List[Candle] = []
+        for x in rows:
+            t = x.t // B * B
+            if out and out[-1].t == t:
+                b = out[-1]
+                out[-1] = Candle(t=t, open=b.open, high=max(b.high, x.high), low=min(b.low, x.low), close=x.close,
+                                 volume=b.volume + x.volume, final=False)
+            else:
+                out.append(Candle(t=t, open=x.open, high=x.high, low=x.low, close=x.close, volume=x.volume, final=False))
+        return [Candle(t=c.t, open=c.open, high=c.high, low=c.low, close=c.close, volume=c.volume,
+                       final=c.t + B <= now_ms) for c in out]
+
     def swing_on(self) -> bool:
         """pro_hold first buy "Swing zag buy" (user 2026-11-27)."""
         return self.cfg.rule == "pro_hold" and bool(self.cfg.pro_hold_first) and self.cfg.pro_hold_first_at == "swing"
@@ -2171,8 +2197,14 @@ class CandleMomo:
         Flat + BUY call -> BUY; holding + SELL call (target / stop / time stop) -> SELL."""
         from src.signal import pro_trader as PT
         rows = f.books[f.using].finals()
+        rows_1s = rows
         cfg = self.cfg
         live_rows = f.books[f.using].rows           # finals + the candle still forming this second
+        live_1s = live_rows
+        if self._tf_ms() > 1000:
+            # the entry rules read the candle size chosen on the chart (user 2026-12-05: 1s or 15s …)
+            live_rows = self._tf_rows(live_1s)
+            rows = [x for x in live_rows if x.final]
         # a pinned coin (Pinned mints) enters ONLY on the chart's ▲ BUY (user 2026-11-14): no first-candle / green-
         # after-red / ◆ BP entries for it; it still sells on profit like every pro_hold trade
         pinned = f.mint in (cfg.mints or [])
@@ -2253,7 +2285,7 @@ class CandleMomo:
         held_now = self.positions.get(f.mint)
         if swing and len(live_rows) >= 2 and self._swing(f, live_rows, held_now, seen):
             return
-        if p15 and len(live_rows) >= 2 and self._prev15(f, live_rows, held_now, seen):
+        if p15 and len(live_1s) >= 2 and self._prev15(f, live_1s, held_now, seen):
             return
         if swing and held_now is not None and live_rows and not held_now.get("closing") and f.mint not in self.busy:
             # Swing zag stop loss (user 2026-11-27): the price goes under the low of the red candle before the
@@ -2404,7 +2436,7 @@ class CandleMomo:
                   first: bool = False, now_buy: bool = False, gar: bool = False,
                   low_ref: Optional[float] = None, stop_px: Optional[float] = None) -> None:
         cur = rows[-1]
-        lag_ms = (seen - (cur.t + 1000) / 1000.0) * 1000.0
+        lag_ms = (seen - (cur.t + (self._tf_ms() if self.cfg.rule == "pro_hold" else 1000)) / 1000.0) * 1000.0
         sig = {"id": signal_id(f.mint, cur.t, "pro"), "mint": f.mint, "ts": round(seen * 1000),
                "side": side, "open": cur.open, "prevClose": rows[-2].close if len(rows) >= 2 else cur.open,
                "close": cur.close, "first": first, "now_buy": now_buy, "gar": gar, "low_ref": low_ref, "stop_px": stop_px,

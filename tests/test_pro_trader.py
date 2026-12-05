@@ -1292,3 +1292,28 @@ def test_prev15_no_buy_without_touching_the_low(tmp_path, monkeypatch):
     e, f, routed = _p15_engine(tmp_path, monkeypatch, [(1.2, 1.1, 1.0)], [(1.1, 1.2, 1.05)])
     e._evaluate(f, time.time())
     assert not [r for r in routed if r["side"] == "BUY"]
+
+
+def test_entry_rules_read_the_chosen_candle_size(tmp_path, monkeypatch):
+    """User 2026-12-05: with the chart on 15s, "green after red" reads 15 s candles. The last two 1s candles are both
+    green (no 1s green after red), but the previous 15 s candle is red and the forming one is green."""
+    from src.signal import candle_core as C
+    e, f, routed = _ph_first_engine(tmp_path, monkeypatch, 30)
+    e.cfg.pro_hold_first_at = "gar"
+    f.first_done = True
+    book = f.books["pump_rest"]
+    book.rows.clear()
+    t0 = (int(time.time() * 1000) // 15000 - 2) * 15000
+    rows = [C.Candle(t=t0, open=1.0, high=2.0, low=1.0, close=2.0, volume=1, final=True)]          # 15s #1 green
+    rows += [C.Candle(t=t0 + 15000, open=2.0, high=2.0, low=1.4, close=1.5, volume=1, final=True)]  # 15s #2 red
+    rows += [C.Candle(t=t0 + 30000, open=1.5, high=1.55, low=1.5, close=1.55, volume=1, final=True),
+             C.Candle(t=t0 + 31000, open=1.55, high=1.6, low=1.55, close=1.6, volume=1, final=False)]  # 15s #3 green
+    book.merge(rows)
+    e.cfg.candle_tf_s = 1
+    e._evaluate(f, time.time())
+    assert not [r for r in routed if r["side"] == "BUY"]                  # 1s: green after green — no buy
+    e.cfg.candle_tf_s = 15
+    f.gar_t = None
+    e._evaluate(f, time.time())
+    buys = [r for r in routed if r["side"] == "BUY"]
+    assert len(buys) == 1 and buys[0]["candleTs"] == t0 + 30000           # bought on the 15 s candle
