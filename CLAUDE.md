@@ -129,6 +129,14 @@ Swing zag incl. its stop level), so "candle" means the chosen size; a bucket is 
 prev_15s_candle_buy keeps its own 15 s logic on the 1s rows (`live_1s`). Take profit still reads the live price. Signal
 ids / `lot_t` / `candleTs` are the bucket start, so one signal per bucket. Only 1s and 15s are offered on the page.
 
+**DEGRADED feed = next coin (2026-12-06, user's request)**: goldinu (Mayhem board) was paused by pump at 01:48 and never
+traded again; the board kept offering it and Candles fed it at 01:54, 01:57, 01:58, 01:59 — every time DEGRADED
+("empty candle list" from pump_rest, "no stream trades yet"), entries blocked. `_drop_degraded` (start of `_pick`): a
+watched coin not held / busy / pinned whose feed is DEGRADED for `DEGRADED_DROP_S` 5 s (`f.degraded_since`, set in
+`_health`) is dropped and put in `unusable` for `DEGRADED_SKIP_S` 10 min (`_degraded_out`), so the same pick feeds the
+next youngest. A held coin is never dropped this way. DEGRADED is a coin with no trades, not the board read: the board
+URL works; the candle feed comes from the coin's own trades.
+
 **Green after red: no start buy (2026-12-06, user's request)**: STENKS on 15 s candles, gar_low: L1 was bought at
 23:21:22 "bought at the start" inside a red 15 s candle — gar / gar_low always bought once at first sight (2026-11-14).
 Now neither has a start buy: `first_done` is set and lot 1 is `_gar`'s flat entry, a green after a red on the chart's

@@ -668,3 +668,28 @@ def test_one_feed_skips_a_paused_candles_coin():
     e = _eng()
     e.positions["PAUSpump"] = {"mint": "PAUSpump", "paused_at": time.time() - 60, "entry_ts": time.time() - 90}
     assert e._one_feed({"NEW1pump": "offer"}) == {"NEW1pump": "offer"}
+
+
+def test_degraded_watched_coin_is_dropped_for_the_next_coin():
+    """goldinu 2026-12-06: a fed coin that never trades (feed DEGRADED: no candles) is dropped after
+    DEGRADED_DROP_S and the next coin is fed; a held coin is never dropped this way."""
+    e = _eng()
+    rows = _rows()
+    e._pick(rows)
+    assert list(e.feeds) == ["BBBBpump"]
+    f = e.feeds["BBBBpump"]
+    f.status, f.degraded_since, f.added = "DEGRADED", time.time() - 10, time.time() - 10
+    e._pick(rows)
+    assert "BBBBpump" not in e.feeds and e.feeds                  # next coin fed
+    assert "BBBBpump" in e.unusable
+    e._degraded_out["BBBBpump"] = time.time() - CM.DEGRADED_SKIP_S - 1
+    e._pick(rows)
+    assert "BBBBpump" not in e.unusable                           # skip expires
+    # held coin: kept
+    e2 = _eng()
+    e2._pick(rows)
+    f2 = e2.feeds["BBBBpump"]
+    e2.positions["BBBBpump"] = {"mint": "BBBBpump"}
+    f2.status, f2.degraded_since, f2.added = "DEGRADED", time.time() - 10, time.time() - 10
+    e2._pick(rows)
+    assert "BBBBpump" in e2.feeds
