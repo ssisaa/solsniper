@@ -129,6 +129,11 @@ Swing zag incl. its stop level), so "candle" means the chosen size; a bucket is 
 prev_15s_candle_buy keeps its own 15 s logic on the 1s rows (`live_1s`). Take profit still reads the live price. Signal
 ids / `lot_t` / `candleTs` are the bucket start, so one signal per bucket. Only 1s and 15s are offered on the page.
 
+**Only OK is kept (2026-12-06, user's request)**: beer sat STALE 19.9 s while flat. `_drop_degraded` now drops a watched
+coin (not held / busy / pinned) whose feed is anything but OK — DEGRADED, STALE or FALLBACK — for `DEGRADED_DROP_S` 5 s
+(`f.bad_since`, set in `_health` when the feed leaves OK, cleared on OK); skipped 10 min, next youngest at once. Note:
+graduated / Trending coins with no stream trades run on pump_rest = FALLBACK, so they are dropped too unless held.
+
 **DEGRADED feed = next coin (2026-12-06, user's request)**: goldinu (Mayhem board) was paused by pump at 01:48 and never
 traded again; the board kept offering it and Candles fed it at 01:54, 01:57, 01:58, 01:59 — every time DEGRADED
 ("empty candle list" from pump_rest, "no stream trades yet"), entries blocked. `_drop_degraded` (start of `_pick`): a

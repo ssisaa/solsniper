@@ -62,7 +62,7 @@ PAUSED_GIVE_UP_S = 600.0
 COMPLETED_QUIET_S = 120.0     # a coin bought already completed is sold off after this long with no candle (No candle close s = 0)
 PAUSED_RECOVER_S = 86400.0     # ...and is re-checked this long: one that comes back has its trade corrected
 PAUSED_WATCH_N = 8             # paused coins re-read per second (rotating); open trades are always checked
-DEGRADED_DROP_S = 5.0        # a watched coin (not held) DEGRADED this long is dropped for the next coin (user 2026-12-06)
+DEGRADED_DROP_S = 5.0        # a watched coin (not held) not OK (DEGRADED / STALE / FALLBACK) this long is dropped (user 2026-12-06)
 DEGRADED_SKIP_S = 600.0      # ... and not picked again for this long
 TRENDING_CHECK_S = 300.0      # a held Trending-feed coin is looked up on pump's Trending board this often (user 2026-11-29)
 SELL_FAILS_SET_ASIDE = 7       # paper sells in a row that could not read the price -> Unsold Coins (user 2026-11-18: 3, then 7)
@@ -922,20 +922,22 @@ class CandleMomo:
         for mint, t in list(self._degraded_out.items()):
             if now - t >= DEGRADED_SKIP_S:
                 self._degraded_out.pop(mint, None)
-                if str(self.unusable.get(mint, "")).startswith("feed DEGRADED"):
+                if str(self.unusable.get(mint, "")).startswith("feed "):
                     self.unusable.pop(mint, None)
         for mint, f in list(self.feeds.items()):
             # "Feed always OK; if it is DEGRADED move to the newest coin" (user 2026-12-06, goldinu: paused by pump,
             # no trade at all — "empty candle list / no stream trades yet" — and re-picked four times): a coin not
             # held / busy / pinned whose feed stays DEGRADED for DEGRADED_DROP_S is dropped and skipped
             # DEGRADED_SKIP_S, so the board's next youngest is fed.
-            if (f.status == "DEGRADED" and mint not in self.positions and mint not in self.busy
+            # "Always only OK — any other status: next coin" (user 2026-12-06, beer STALE 19.9 s): STALE and
+            # FALLBACK count too, from the moment the feed left OK (or was added).
+            if (f.status != "OK" and mint not in self.positions and mint not in self.busy
                     and mint not in (cfg.mints or []) and mint not in self.unusable
-                    and now - max(float(getattr(f, "degraded_since", 0) or 0), float(f.added or 0)) >= DEGRADED_DROP_S):
-                self.unusable[mint] = "feed DEGRADED (no candles: the coin is not trading)"
+                    and now - max(float(getattr(f, "bad_since", 0) or 0), float(f.added or 0)) >= DEGRADED_DROP_S):
+                self.unusable[mint] = f"feed {f.status} (not OK for {DEGRADED_DROP_S:g}s)"
                 self._degraded_out[mint] = now
                 self.feeds.pop(mint, None)
-                self.note("info", f"{f.symbol} feed DEGRADED for {DEGRADED_DROP_S:g}s — dropped, next coin.", mint)
+                self.note("info", f"{f.symbol} feed {f.status} for {DEGRADED_DROP_S:g}s — dropped, next coin.", mint)
 
     def _pick(self, rows: List[Dict[str, Any]]) -> None:
         if self.loss_pause_left() > 0 and not self.trading():
@@ -1915,13 +1917,15 @@ class CandleMomo:
         f.using = using
         if not using:
             f.status = "DEGRADED"
-            if prev != "DEGRADED" or not getattr(f, "degraded_since", 0):
-                f.degraded_since = time.time()
         else:
             last = f.books[using].last()
             f.status = "OK" if last and time.time() - (last.t + 1000) / 1000.0 <= cfg.stale_s else "STALE"
             if using != cfg.provider:
                 f.status = "FALLBACK" if f.status == "OK" else f.status
+        if f.status == "OK":
+            f.bad_since = 0.0
+        elif prev == "OK" or not getattr(f, "bad_since", 0):
+            f.bad_since = time.time()
         if f.status != prev:
             if f.status == "DEGRADED":
                 self.alert(f"degraded:{f.mint}", f"{f.symbol} candle feed DEGRADED ({f.err.get(cfg.provider) or 'no data'}) — entries blocked.", 60)

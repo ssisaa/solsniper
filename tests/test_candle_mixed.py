@@ -678,7 +678,7 @@ def test_degraded_watched_coin_is_dropped_for_the_next_coin():
     e._pick(rows)
     assert list(e.feeds) == ["BBBBpump"]
     f = e.feeds["BBBBpump"]
-    f.status, f.degraded_since, f.added = "DEGRADED", time.time() - 10, time.time() - 10
+    f.status, f.bad_since, f.added = "DEGRADED", time.time() - 10, time.time() - 10
     e._pick(rows)
     assert "BBBBpump" not in e.feeds and e.feeds                  # next coin fed
     assert "BBBBpump" in e.unusable
@@ -690,6 +690,21 @@ def test_degraded_watched_coin_is_dropped_for_the_next_coin():
     e2._pick(rows)
     f2 = e2.feeds["BBBBpump"]
     e2.positions["BBBBpump"] = {"mint": "BBBBpump"}
-    f2.status, f2.degraded_since, f2.added = "DEGRADED", time.time() - 10, time.time() - 10
+    f2.status, f2.bad_since, f2.added = "DEGRADED", time.time() - 10, time.time() - 10
     e2._pick(rows)
     assert "BBBBpump" in e2.feeds
+
+
+def test_stale_watched_coin_is_dropped_too():
+    """beer 2026-12-06: STALE 19.9 s while flat — only OK is kept; STALE / FALLBACK for 5 s = next coin."""
+    e = _eng()
+    rows = _rows()
+    e._pick(rows)
+    f = e.feeds["BBBBpump"]
+    f.status, f.bad_since, f.added = "STALE", time.time() - 6, time.time() - 6
+    e._pick(rows)
+    assert "BBBBpump" not in e.feeds and e.feeds
+    m = next(iter(e.feeds))
+    e.feeds[m].status, e.feeds[m].bad_since, e.feeds[m].added = "FALLBACK", time.time() - 2, time.time() - 2
+    e._pick(rows)
+    assert m in e.feeds                                            # under 5 s: kept
