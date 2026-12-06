@@ -793,8 +793,13 @@ async def list_wallet_signatures(pubkey: str, limit: int = 50) -> List[Dict[str,
         return (urlsplit(url).hostname or "rpc")[:40]
 
     public = [url for url in await _rpc_endpoints() if url and not _wl_cooling(_host(url))]
-    if any(_host(u) != _STREAM_HOST for u in public):
-        public = [u for u in public if _host(u) != _STREAM_HOST]      # keep the stream's node free
+    try:
+        from src.data.caller_stream import stream_host
+        busy = stream_host() or _STREAM_HOST           # the free node the logs stream is on now (it can switch)
+    except Exception:
+        busy = _STREAM_HOST
+    if any(_host(u) != busy for u in public):
+        public = [u for u in public if _host(u) != busy]      # keep the stream's node free
     public = public[:3]
 
     async def ask(url: str):

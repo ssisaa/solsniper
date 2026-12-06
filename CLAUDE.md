@@ -129,6 +129,14 @@ Swing zag incl. its stop level), so "candle" means the chosen size; a bucket is 
 prev_15s_candle_buy keeps its own 15 s logic on the 1s rows (`live_1s`). Take profit still reads the live price. Signal
 ids / `lot_t` / `candleTs` are the bucket start, so one signal per bucket. Only 1s and 15s are offered on the page.
 
+**Logs stream on a second free node (2026-12-06, user's request)**: after the 19:48 restart api.mainnet-beta refused the
+RPC-logs WebSocket with HTTP 429 on every try (10 → 60 s back-off), so no coin had stream trades: every feed was FALLBACK
+(pump_rest) / STALE and the "only OK" rule dropped each one after 5 s (grunt, ZAZU, QPANIC …). `caller_stream.RPC_WSS_LIST`
+= api.mainnet-beta, solana-rpc.publicnode.com (free; checked: logsSubscribe on the pump program, 1,130 messages in 6 s).
+A refusal (429 / rejected / timeout) moves `_run_rpc` to the next node at once (`_wss_i`), unless that node also failed
+in the last 60 s (`_WSS_FAIL_AT`, then the normal back-off). `stream_host()` = the node in use; the wallet list
+(`list_wallet_signatures`) keeps off that host instead of the fixed api.mainnet-beta.
+
 **Candles New / Movers feeds (2026-12-06, user's request)**: the Candles page Mixed checkbox is replaced by two Feed
 checkboxes *New* and *Movers* next to Trending (`auto_follow` = `new` | `movers`; `SINGLE_BOARD_FEEDS`). Same machinery as
 Trending: `_groups()` = that one board, its youngest pump coin (New: under 3 min), the coin stays while held, else until

@@ -27,6 +27,15 @@ log = logging.getLogger("sol-sniper.caller-stream")
 
 WS_URL = "wss://pumpportal.fun/api/data"
 RPC_WSS = "wss://api.mainnet-beta.solana.com"
+# free public nodes for the logs stream, tried in turn: a node that refuses (HTTP 429 — api.mainnet-beta refused this
+# IP for hours on 2026-12-06, so every Candles feed sat on FALLBACK) hands over to the next (user 2026-12-06)
+RPC_WSS_LIST = ("wss://api.mainnet-beta.solana.com", "wss://solana-rpc.publicnode.com")
+_WSS_FAIL_AT: Dict[str, float] = {}
+STREAM_HOST = ["api.mainnet-beta.solana.com"]    # host the logs stream uses now (other loops keep off it)
+
+
+def stream_host() -> str:
+    return STREAM_HOST[0]
 PUMP_PROGRAM = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
 _TRADE_EVENT = bytes.fromhex("bddb7fd34ee661ee")
 # A caller balance under this many tokens is a full exit (dust left by rounding).
@@ -435,7 +444,9 @@ class CallerStream:
                 backoff = 1.0
             except Exception as exc:
                 text = str(exc)
-                if "429" in text or "1013" in text or "Rate limit" in text:
+                if "[switched node]" in text:
+                    backoff = 1.0                 # another free node: try it at once
+                elif "429" in text or "1013" in text or "Rate limit" in text:
                     # Public node rate limit: back off hard, or it keeps refusing.
                     backoff = max(backoff, 10.0)
                 log.warning("CALLER STREAM %s dropped: %s — reconnect in %.0fs", name, text[:160], backoff)
@@ -505,7 +516,8 @@ class CallerStream:
         if not url:
             # Public node by default: logsSubscribe pushes every transaction's full logs, which
             # costs gigabytes an hour on a paid plan billed by bandwidth. Paid only on opt-in.
-            url = RPC_WSS
+            url = RPC_WSS_LIST[getattr(self, "_wss_i", 0) % len(RPC_WSS_LIST)]
+            STREAM_HOST[0] = url.split("//")[-1].split("/")[0]
             primary = (os.environ.get("SOLANA_RPC_URL") or "").strip()
             opt_in = (os.environ.get("SOL_SNIPER_STREAM_PAID") or "").strip().lower() in ("1", "true", "yes")
             paid = primary.startswith("http") and "mainnet-beta.solana.com" not in primary
@@ -516,8 +528,18 @@ class CallerStream:
         try:
             await self._run_rpc_url(url)
             self._paid_fails = 0
-        except Exception:
-            if url != RPC_WSS:
+        except Exception as exc:
+            if url in RPC_WSS_LIST:
+                text = str(exc)
+                if "429" in text or "1013" in text or "Rate limit" in text or "rejected" in text or "timed out" in text:
+                    _WSS_FAIL_AT[url] = time.time()
+                    self._wss_i = (RPC_WSS_LIST.index(url) + 1) % len(RPC_WSS_LIST)
+                    nxt = RPC_WSS_LIST[self._wss_i]
+                    log.warning("CALLER STREAM %s refused the logs stream — next free node %s",
+                                url.split("//")[-1], nxt.split("//")[-1])
+                    if time.time() - _WSS_FAIL_AT.get(nxt, 0.0) > 60.0:
+                        exc.args = (f"{text} [switched node]",)     # the other node is fresh: try it at once
+            else:
                 self._paid_fails += 1
             raise
 
