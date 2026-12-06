@@ -708,3 +708,18 @@ def test_stale_watched_coin_is_dropped_too():
     e.feeds[m].status, e.feeds[m].bad_since, e.feeds[m].added = "FALLBACK", time.time() - 2, time.time() - 2
     e._pick(rows)
     assert m in e.feeds                                            # under 5 s: kept
+
+
+def test_new_and_movers_feeds_take_only_their_board():
+    """user 2026-12-06: Mixed split into New and Movers checkboxes, each its own board's youngest, like Trending."""
+    for feed, first, second in (("new", "BBBBpump", "AAAApump"), ("movers", "MOV2pump", "MOV1pump")):
+        e = _eng()
+        e.cfg.auto_follow = feed
+        assert e._groups() == (feed,)
+        rows = _rows()
+        e._pick(rows)
+        assert list(e.feeds) == [first]
+        assert e._src_label(first) == f"Candles ({feed.title()})"
+        e.traded[first] = time.time() + 0.001
+        e._pick(rows)
+        assert list(e.feeds) == [second]

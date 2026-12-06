@@ -129,6 +129,13 @@ Swing zag incl. its stop level), so "candle" means the chosen size; a bucket is 
 prev_15s_candle_buy keeps its own 15 s logic on the 1s rows (`live_1s`). Take profit still reads the live price. Signal
 ids / `lot_t` / `candleTs` are the bucket start, so one signal per bucket. Only 1s and 15s are offered on the page.
 
+**Candles New / Movers feeds (2026-12-06, user's request)**: the Candles page Mixed checkbox is replaced by two Feed
+checkboxes *New* and *Movers* next to Trending (`auto_follow` = `new` | `movers`; `SINGLE_BOARD_FEEDS`). Same machinery as
+Trending: `_groups()` = that one board, its youngest pump coin (New: under 3 min), the coin stays while held, else until
+its trade completes or `mixed_idle_s`. Mode column "Candles (New)" / "Candles (Movers)". `mixed` is still accepted
+(config / Source Sequence board step) but has no checkbox. Also: `test_pro_hold_value_loop_arms_but_does_not_sell_at_once`
+is flaky (fails now and then without any change).
+
 **Only OK is kept (2026-12-06, user's request)**: beer sat STALE 19.9 s while flat. `_drop_degraded` now drops a watched
 coin (not held / busy / pinned) whose feed is anything but OK — DEGRADED, STALE or FALLBACK — for `DEGRADED_DROP_S` 5 s
 (`f.bad_since`, set in `_health` when the feed leaves OK, cleared on OK); skipped 10 min, next youngest at once. Note:

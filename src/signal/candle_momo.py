@@ -72,7 +72,8 @@ NO_ROUTE = ("graduated", "not_on_curve", "not_sol_quote")
 # Candles' Mixed feed boards, in turn order (user 2026-11-16: Graduated removed, Trending added in its place).
 # New / Movers URLs come from mayhem2.MIXED_BOARDS; Trending is Candles' own. Mayhem2's Mixed feed is not changed.
 CANDLE_MIXED_GROUPS = ("new", "movers", "trending")
-BOARD_FEEDS = ("mixed", "trending")     # feeds read from pump's New / Movers / Trending boards
+BOARD_FEEDS = ("mixed", "new", "movers", "trending")     # feeds read from pump's New / Movers / Trending boards
+SINGLE_BOARD_FEEDS = ("new", "movers", "trending")       # one board only, its youngest coin (user 2026-11-27 / 2026-12-06)
 TRENDING_URL = ("https://advanced-indexer.pump.fun/boards/trending?tier=web&surface=TRENDING&platform=WEB&limit=150"
                 "&chains=solana&offset=0&ranking=social&window=1h&hot=label&includeFollowedHolders=true"
                 "&followedHoldersLimit=5")
@@ -402,8 +403,10 @@ class CandleMomo:
             return ""
 
     def _groups(self) -> Tuple[str, ...]:
-        """Boards the Mixed-style feed takes turns on: Trending only for the Trending feed (user 2026-11-27)."""
-        return ("trending",) if self.follow() == "trending" else CANDLE_MIXED_GROUPS
+        """Boards the Mixed-style feed takes turns on: one board only for the Trending (2026-11-27), New or Movers
+        (2026-12-06) feed."""
+        fol = self.follow()
+        return (fol,) if fol in SINGLE_BOARD_FEEDS else CANDLE_MIXED_GROUPS
 
     def follow(self) -> str:
         """Candles' own feed: the Source Sequence board step, else the Feed checkbox."""
@@ -962,7 +965,7 @@ class CandleMomo:
         if origin in SUPPORT_NAMES:
             return SUPPORT_NAMES[origin]
         if origin.startswith("mixed-"):
-            return ("Candles (Trending)" if self.follow() == "trending" and origin == "mixed-trending"
+            return (f"Candles ({origin[6:].title()})" if self.follow() == origin[6:]
                     else f"Candles (Mixed: {origin[6:].title()})")
         if origin == "auto":
             return "Candles (Mayhem board)"
@@ -1777,8 +1780,8 @@ class CandleMomo:
                 self.feeds[mint] = f
                 r0 = info.get("row") or state.get(mint) or {}
                 what = info["origin"]
-                if what.startswith("mixed-") and self.follow() == "trending":
-                    what = f"Trending board's youngest, age {float(r0.get('_age') or 0):.0f}s"
+                if what.startswith("mixed-") and self.follow() == what[6:]:
+                    what = f"{what[6:].title()} board's youngest, age {float(r0.get('_age') or 0):.0f}s"
                 elif what.startswith("mixed-"):
                     what = (f"Mixed: {what[6:].title()} board's youngest, age {float(r0.get('_age') or 0):.0f}s — "
                             f"next turn {self._groups()[self._mx_turn % len(self._groups())].title()}")
