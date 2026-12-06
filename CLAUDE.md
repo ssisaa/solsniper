@@ -129,6 +129,12 @@ Swing zag incl. its stop level), so "candle" means the chosen size; a bucket is 
 prev_15s_candle_buy keeps its own 15 s logic on the 1s rows (`live_1s`). Take profit still reads the live price. Signal
 ids / `lot_t` / `candleTs` are the bucket start, so one signal per bucket. Only 1s and 15s are offered on the page.
 
+**Candles Mayhem2 feed (2026-12-06, user's request)**: Feed checkbox *Mayhem2* (`auto_follow` = `mayhem2`): the coin
+pinned on the Mayhem2 page (`mayhem2.get_engine().pin`) is Candles' feed; a new pin replaces it while flat, a held coin
+stays until its trade closes (pro_hold: no second coin). Reuse same coin / Swing trades decide re-feeding a traded coin;
+Skip Mayhem coins still applies (Mayhem_Mode-feed pins are Mayhem coins). Origin "mayhem2", Mode "Candles (Mayhem2 pin)";
+feed age from the pin (`age0` + time since). The "only OK" drop applies too.
+
 **Logs stream on a second free node (2026-12-06, user's request)**: after the 19:48 restart api.mainnet-beta refused the
 RPC-logs WebSocket with HTTP 429 on every try (10 → 60 s back-off), so no coin had stream trades: every feed was FALLBACK
 (pump_rest) / STALE and the "only OK" rule dropped each one after 5 s (grunt, ZAZU, QPANIC …). `caller_stream.RPC_WSS_LIST`

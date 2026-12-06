@@ -969,6 +969,8 @@ class CandleMomo:
                     else f"Candles (Mixed: {origin[6:].title()})")
         if origin == "auto":
             return "Candles (Mayhem board)"
+        if origin == "mayhem2":
+            return "Candles (Mayhem2 pin)"
         if origin == "manual":
             return "Candles (pinned)"
         src = self.support_source()
@@ -1744,6 +1746,24 @@ class CandleMomo:
                 if str(self.feeds[m].origin).startswith("mixed") and m not in want:
                     self._mx_left[m] = time.time()        # handed over: not picked again for 5 minutes
                     self._mx_since.pop(m, None)
+        elif self.follow() == "mayhem2" and not cfg.whitelist_only:
+            # Feed "Mayhem2" (user 2026-12-06): the coin pinned on the Mayhem2 page is the feed; when Mayhem2 pins
+            # another coin the feed follows (a held coin stays until its trade closes). Reuse same coin / Swing
+            # trades decide whether a coin Candles already traded is fed again.
+            try:
+                from src.signal.mayhem2 import get_engine as _m2
+                pin = dict(_m2().pin or {})
+            except Exception:
+                pin = {}
+            m = str(pin.get("mint") or "")
+            busy_now = self.trading()
+            if (m and m not in cfg.blacklist and m not in self.unusable
+                    and ((cfg.reuse_coin and not self.swing_on()) or m not in self.traded or self.swing_left(m))
+                    and not (busy_now and m not in busy_now and cfg.rule == "pro_hold")):
+                want.setdefault(m, {"origin": "mayhem2", "row": {"t": pin.get("symbol") or m[:6]}})
+                if m in self.feeds:
+                    self.feeds[m].symbol = str(pin.get("symbol") or self.feeds[m].symbol)
+                    self.feeds[m].age = float(pin.get("age0") or 0) + time.time() - float(pin.get("ts") or time.time())
         elif self.follow() == "mayhem_board" and not cfg.whitelist_only:
             now = time.time()
             for r in rows:
@@ -1780,7 +1800,9 @@ class CandleMomo:
                 self.feeds[mint] = f
                 r0 = info.get("row") or state.get(mint) or {}
                 what = info["origin"]
-                if what.startswith("mixed-") and self.follow() == what[6:]:
+                if what == "mayhem2":
+                    what = "the coin pinned on the Mayhem2 page"
+                elif what.startswith("mixed-") and self.follow() == what[6:]:
                     what = f"{what[6:].title()} board's youngest, age {float(r0.get('_age') or 0):.0f}s"
                 elif what.startswith("mixed-"):
                     what = (f"Mixed: {what[6:].title()} board's youngest, age {float(r0.get('_age') or 0):.0f}s — "

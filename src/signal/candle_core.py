@@ -175,7 +175,7 @@ class Config:
     kill: bool = False
     provider: str = "pump_rest"              # pump_rest | stream
     fallback: str = "stream"                 # "" | stream | pump_rest
-    auto_follow: str = "mayhem_board"        # none | mayhem_board | mixed (New -> Movers -> Trending) | new | movers | trending (one board only)
+    auto_follow: str = "mayhem_board"        # none | mayhem_board | mixed (New -> Movers -> Trending) | new | movers | trending (one board only) | mayhem2 (the coin pinned on the Mayhem2 page)
     pro_hold_first: bool = True              # pro_hold: also buy a NEW coin (age <= 60s) on its first candle
     pro_hold_first_at: str = "start"         # first-candle buy: "now" = at once when the coin is fed (0.00%, always
                                              # buys) | "start" = as the chart starts (1-2 candles, before it moves) |
@@ -262,7 +262,7 @@ _LIMITS: Dict[str, Tuple[float, float]] = {
 }
 _CHOICES = {"mode": MODES, "rule": RULES, "res": ("1s", "5s", "15s", "1m"), "measure": ("price_usd", "price"),
             "provider": ("pump_rest", "stream"), "fallback": ("", "stream", "pump_rest"),
-            "auto_follow": ("none", "mayhem_board", "mixed", "new", "movers", "trending"), "ladder_size_mode": ("fixed", "martingale"),
+            "auto_follow": ("none", "mayhem_board", "mixed", "new", "movers", "trending", "mayhem2"), "ladder_size_mode": ("fixed", "martingale"),
             "ladder_count": ("since_last_lot", "in_a_row"), "pro_hold_first_at": ("now", "flat", "start", "green", "gar", "gar_low", "signal", "bp", "swing", "prev15")}
 HOT_KEYS = set(Config.__dataclass_fields__)      # everything is hot-reloadable (no keys live here)
 

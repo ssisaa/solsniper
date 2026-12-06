@@ -723,3 +723,29 @@ def test_new_and_movers_feeds_take_only_their_board():
         e.traded[first] = time.time() + 0.001
         e._pick(rows)
         assert list(e.feeds) == [second]
+
+
+def test_mayhem2_feed_follows_the_mayhem2_pin(monkeypatch):
+    """user 2026-12-06: Feed "Mayhem2" = the coin pinned on the Mayhem2 page; a new pin replaces it when flat."""
+    from src.signal import mayhem2 as M2
+    m2 = M2.get_engine()
+    old = m2.pin
+    try:
+        e = _eng()
+        e.cfg.auto_follow = "mayhem2"
+        e.cfg.rule = "pro_hold"
+        m2.pin = {"mint": "PINApump", "symbol": "PINA", "ts": time.time(), "age0": 4}
+        e._pick([])
+        assert list(e.feeds) == ["PINApump"] and e._src_label("PINApump") == "Candles (Mayhem2 pin)"
+        m2.pin = {"mint": "PINBpump", "symbol": "PINB", "ts": time.time(), "age0": 1}
+        e.positions["PINApump"] = {"mint": "PINApump"}
+        e._pick([])
+        assert list(e.feeds) == ["PINApump"]                  # trade open: the held coin stays, no second coin
+        e.positions.clear()
+        e._pick([])
+        assert list(e.feeds) == ["PINBpump"]
+        m2.pin = None
+        e._pick([])
+        assert not e.feeds
+    finally:
+        m2.pin = old
