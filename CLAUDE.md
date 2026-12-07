@@ -135,6 +135,16 @@ stays until its trade closes (pro_hold: no second coin). Reuse same coin / Swing
 Skip Mayhem coins still applies (Mayhem_Mode-feed pins are Mayhem coins). Origin "mayhem2", Mode "Candles (Mayhem2 pin)";
 feed age from the pin (`age0` + time since). The "only OK" drop applies too.
 
+**Pump mints only + numHolders guard (2026-12-07, user's request)**: (1) every Candles board feed (Mayhem board, New,
+Movers, Trending, Mixed, Mayhem2) takes only mints that start or end with "pump" — the 2026-11-27 "lp / pg is pump"
+exception is removed. (2) `HOLDERS_URL` = advanced-indexer `in-memory-coin/<mint>` (`numHolders`, also `mayhemState`).
+`_holders_loop` reads it every `HOLDERS_EVERY_S` 1 s for held coins (not paused) and up to 2 watched feeds (lane
+mayhem2candleholders). `_run` refuses every non-manual BUY (lot 1 and adds) when numHolders is 0 (skip `NO_HOLDERS`;
+cached read ≤ 3 s, else one read at the buy; unknown = buy goes on). A held coin reading 0 is sold off at once
+(`_forced_exit` "numHolders 0 on pump — sold off", paper and live). The user wrote "if a position is not bought and
+numHolders returns to 0, sell off" — built as "a held position". In LIVE the bot's own wallet is a holder, so 0 is
+expected only in paper.
+
 **Candles Mayhem2 feed = youngest ACTIVE coin (2026-12-07, user's request)**: replaces the pin rule below. The feed
 is the youngest coin on the Mayhem2 page list (`mayhem2.active_list()` = `candidates()`, pump only) whose State reads
 "active" (rows with no state / paused are skipped); the watched coin stays while still active and untraded for

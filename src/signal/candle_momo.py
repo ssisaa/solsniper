@@ -64,6 +64,9 @@ PAUSED_RECOVER_S = 86400.0     # ...and is re-checked this long: one that comes 
 PAUSED_WATCH_N = 8             # paused coins re-read per second (rotating); open trades are always checked
 DEGRADED_DROP_S = 5.0        # a watched coin (not held) not OK (DEGRADED / STALE / FALLBACK) this long is dropped (user 2026-12-06)
 DEGRADED_SKIP_S = 600.0      # ... and not picked again for this long
+HOLDERS_URL = "https://advanced-indexer.pump.fun/in-memory-coin/{mint}"   # numHolders (user 2026-12-07)
+HOLDERS_EVERY_S = 1.0         # held coins + watched feed: numHolders read this often
+HOLDERS_FRESH_S = 3.0         # a numHolders read older than this is not used
 TRENDING_CHECK_S = 300.0      # a held Trending-feed coin is looked up on pump's Trending board this often (user 2026-11-29)
 SELL_FAILS_SET_ASIDE = 7       # paper sells in a row that could not read the price -> Unsold Coins (user 2026-11-18: 3, then 7)
 UNSOLD_RETRY_S = 3600.0        # the Unsold Coins page re-reads a paper coin's price this long (every 10 s; user 2026-11-18: 1 h)
@@ -238,6 +241,8 @@ class CandleMomo:
         self.board_at = 0.0
         self.unusable: Dict[str, str] = {}          # mint -> why (this session): never watched again
         self._degraded_out: Dict[str, float] = {}   # mint -> when it was dropped as DEGRADED (in unusable for a while)
+        self._holders: Dict[str, Tuple[float, int]] = {}   # mint -> (read at, numHolders)
+        self._holders_live = False                          # True once start() ran: buys may read numHolders
         self.alerted: Dict[str, float] = {}
         self.loop: Optional[asyncio.AbstractEventLoop] = None
         self.manager = None
@@ -828,9 +833,9 @@ class CandleMomo:
             part, seen = [], set()
             for r in rows:
                 m = str(r.get("m") or "")
-                # a pump.fun coin: its mint starts / ends with "pump", or the board says pump.fun launched it
-                # (DragonRiders 2026-11-27: top of Trending, launchpad "pump", mint …2WyJJCMh — it was skipped)
-                pumpy = m.startswith("pump") or m.endswith("pump") or "pump" in (r.get("lp"), r.get("pg"))
+                # only mints that start or end with "pump" (user 2026-12-07; this undoes the 2026-11-27 "lp / pg is
+                # pump" exception — DragonRiders-type coins with other mints are no longer fed)
+                pumpy = m.startswith("pump") or m.endswith("pump")
                 if r.get("_grp") != g or not m or m in seen or not pumpy:
                     continue
                 if not str(r.get("c") or "solana").startswith("solana"):
@@ -1769,7 +1774,8 @@ class CandleMomo:
                 keep = [r for r in cands if str(r.get("m") or "") in self.feeds
                         and self.feeds[str(r["m"])].origin == "mayhem2" and okm(str(r["m"]))
                         and now - self.feeds[str(r["m"])].added < cfg.mixed_idle_s]
-                for r in keep or [r for r in cands if okm(str(r.get("m") or ""))]:
+                for r in keep or [r for r in cands if okm(str(r.get("m") or ""))
+                                  and (str(r["m"]).startswith("pump") or str(r["m"]).endswith("pump"))]:
                     m = str(r["m"])
                     want.setdefault(m, {"origin": "mayhem2", "row": dict(r, t=r.get("t") or m[:6])})
                     if m in self.feeds:
@@ -1781,7 +1787,8 @@ class CandleMomo:
                 if r.get("m"):
                     self.board_seen[str(r["m"])] = now
             ok = lambda r: (str(r.get("ms") or "").lower() in ("active", "enabled")
-                            and str(r.get("m") or "") not in cfg.blacklist and str(r.get("m") or "").endswith("pump")
+                            and str(r.get("m") or "") not in cfg.blacklist
+                            and (str(r.get("m") or "").endswith("pump") or str(r.get("m") or "").startswith("pump"))
                             and str(r.get("m") or "") not in self.unusable
                             and ((cfg.reuse_coin and not self.swing_on()) or str(r.get("m") or "") not in self.traded
                                  or self.swing_left(str(r.get("m") or ""))))
@@ -2727,6 +2734,13 @@ class CandleMomo:
                                                     "COIN_TRADED (Swing zag: this coin had its trades — the next coin comes)") if self.swing_on()
                                  else "COIN_TRADED (already traded; Reuse same coin is off — the next coin comes)")
                 return
+            if sig["side"] == "BUY" and not sig.get("manual"):
+                n = await self.holders_now(mint)
+                if n == 0:
+                    # pump's in-memory-coin says numHolders 0 (user 2026-12-07): no new trade, no extra lot
+                    self.skip(sig, "NO_HOLDERS")
+                    sig["reason"] = "NO_HOLDERS (pump says numHolders 0 — not bought)"
+                    return
             stopped = self.stopped_state(mint) if sig["side"] == "BUY" and not sig.get("manual") else ""
             if stopped:
                 # pump already paused / completed this coin: a paused coin cannot be sold and a completed one has
@@ -3232,6 +3246,61 @@ class CandleMomo:
         self.note("sell" if pnl > 0 else "warn",
                   f"{pos.get('symbol')} PAPER SELL{f' ({nlots} lots together)' if nlots > 1 else ''} {pnl:+.5f} SOL ({trade['pct']:+.1f}%) after "
                   f"{trade['exit_ts'] - trade['entry_ts']:.1f}s — {why}" + (" (paused: live sell may fail)" if paused else "") + ".", mint)
+
+    # ---------- holders watch (user 2026-12-07): pump's in-memory-coin numHolders
+    async def _read_holders(self, mint: str) -> Optional[int]:
+        """numHolders from pump's in-memory-coin read (None when the read fails or has no number)."""
+        from src.data.fast_get import mayhem2_get
+        try:
+            body = await asyncio.to_thread(mayhem2_get, HOLDERS_URL.format(mint=mint), "mayhem2candleholders", 1.5)
+        except Exception:
+            return None
+        if not isinstance(body, dict) or body.get("numHolders") is None:
+            return None
+        try:
+            n = int(body["numHolders"])
+        except (TypeError, ValueError):
+            return None
+        self._holders[mint] = (time.time(), n)
+        return n
+
+    def holders(self, mint: str) -> Optional[int]:
+        """The last numHolders read if it is at most HOLDERS_FRESH_S old, else None."""
+        hit = self._holders.get(mint)
+        if hit and time.time() - hit[0] <= HOLDERS_FRESH_S:
+            return hit[1]
+        return None
+
+    async def holders_now(self, mint: str) -> Optional[int]:
+        """numHolders for a buy: the fresh cached figure, else one read now (None = unknown, the buy goes on)."""
+        n = self.holders(mint)
+        if n is not None or not self._holders_live:
+            return n
+        return await self._read_holders(mint)
+
+    async def _holders_loop(self) -> None:
+        """Every HOLDERS_EVERY_S read numHolders of the held coins and the watched feed(s). A held coin whose
+        numHolders reads 0 is sold off at once (paper and live; not while paused — it can't be sold)."""
+        while True:
+            await asyncio.sleep(HOLDERS_EVERY_S)
+            try:
+                held = [m for m, p in list(self.positions.items()) if not p.get("paused_at")]
+                watch = [m for m in list(self.feeds) if m not in self.positions][:2]
+                for m in held + watch:
+                    await self._read_holders(m)
+                keep = set(self.positions) | set(self.feeds)
+                for m in [m for m in self._holders if m not in keep]:
+                    self._holders.pop(m, None)
+                for m in held:
+                    pos = self.positions.get(m)
+                    if (pos is None or self.holders(m) != 0 or pos.get("closing") or m in self.busy
+                            or pos.get("paused_at")):
+                        continue
+                    pos["closing"] = True
+                    self.note("warn", f"{pos.get('symbol') or m[:6]} — pump says numHolders 0: selling it off.", m)
+                    asyncio.ensure_future(self._forced_exit(m, "numHolders 0 on pump — sold off"))
+            except Exception:
+                log.debug("holders loop failed", exc_info=True)
 
     async def _forced_exit(self, mint: str, why: str) -> None:
         if mint in self.busy:
@@ -4364,8 +4433,9 @@ class CandleMomo:
         except Exception:
             log.debug("candle stream hook failed", exc_info=True)
         for coro in (self._board_loop(), self._poll_loop(), self._value_loop(), self._reserve_loop(), self._seq_loop(),
-                     self._paused_loop()):
+                     self._paused_loop(), self._holders_loop()):
             asyncio.ensure_future(coro)
+        self._holders_live = True
         self.note("info", f"Candle engine started — {self.cfg.mode.upper()}, rule {self.cfg.rule}, poll {self.cfg.poll_ms} ms.")
 
     def stream_mints(self) -> List[str]:

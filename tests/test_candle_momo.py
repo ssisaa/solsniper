@@ -1736,7 +1736,8 @@ def test_lot_on_other_chart_uses_ratio_from_price_read():
     assert CandleMomo._lot_low(held, f.books["pump_rest"].rows, "pump_rest", f) == 72.0   # px 2 x 36
 
 
-def test_trending_takes_pump_launched_coin_without_pump_suffix():
+def test_trending_takes_only_pump_mints():
+    """user 2026-12-07: only mints that start or end with "pump" (the lp / pg = pump exception is gone)."""
     from src.signal.candle_momo import CandleMomo
     from src.signal.candle_core import Config
     cm = CandleMomo.__new__(CandleMomo)
@@ -1746,7 +1747,7 @@ def test_trending_takes_pump_launched_coin_without_pump_suffix():
             {"m": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAApump", "_grp": "trending", "_age": 22000, "c": "solana:mainnet"},
             {"m": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", "lp": "bonk", "_grp": "trending", "_age": 10, "c": "solana:mainnet"}]
     got = [r["m"] for r in cm._mixed_candidates(rows)]
-    assert got == [rows[0]["m"], rows[1]["m"]]          # youngest pump.fun coin first; other launchpads skipped
+    assert got == [rows[1]["m"]]                        # pump mint only; lp "pump" without a pump mint is skipped
 
 
 def test_two_sells_of_one_coin_book_it_once(monkeypatch, tmp_path):
@@ -1797,3 +1798,35 @@ def test_held_trending_coin_sold_when_it_leaves_the_board(monkeypatch):
     e._mx_rows["trending"] = []                        # failed / empty read: nothing sold
     _a.run(e._trend_check("H", pos))
     assert not exits
+
+
+def test_no_buy_and_sell_off_when_num_holders_is_zero(monkeypatch):
+    """user 2026-12-07: numHolders 0 (pump in-memory-coin) = no buy; a held coin that reads 0 is sold off."""
+    import asyncio as _a
+    import time as _t
+    from src.signal import candle_momo as CM
+    e = CM.CandleMomo()
+    e._holders["Hpump"] = (_t.time(), 0)
+    sig = {"id": "h1", "mint": "Hpump", "side": "BUY", "seen": _t.time(), "symbol": "H"}
+    _a.run(e._run(sig))
+    assert sig.get("reason", "").startswith("NO_HOLDERS")
+    sold = []
+
+    async def fx(mint, why):
+        sold.append((mint, why))
+    monkeypatch.setattr(e, "_forced_exit", fx)
+
+    async def rd(mint):
+        e._holders[mint] = (_t.time(), 0)
+        return 0
+    monkeypatch.setattr(e, "_read_holders", rd)
+    monkeypatch.setattr(CM, "HOLDERS_EVERY_S", 0.01)
+    e.positions["Hpump"] = {"mint": "Hpump", "mode": "paper", "symbol": "H"}
+
+    async def go():
+        t = _a.ensure_future(e._holders_loop())
+        await _a.sleep(0.1)
+        t.cancel()
+    _a.run(go())
+    assert sold and sold[0][0] == "Hpump" and "numHolders 0" in sold[0][1]
+    assert len(sold) == 1                                # closing set: sold once
