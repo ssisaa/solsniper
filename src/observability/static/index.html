@@ -1256,7 +1256,7 @@ header nav.nav .navbtn[hidden]{display:none}
           <label title="Only pump's New board (coins under 3 min): its youngest coin (pump mints only). The coin stays while a trade is open; after its trade completes, or 60 s with no trade, the next youngest new coin is fed."><input type="checkbox" class="cm-feed" data-feed="new"/> New</label>
           <label title="Only pump's Movers board: its youngest coin (pump mints only). The coin stays while a trade is open; after its trade completes, or 60 s with no trade, the next youngest mover is fed."><input type="checkbox" class="cm-feed" data-feed="movers"/> Movers</label>
           <label title="Only pump's Trending board: its youngest coin (pump mints only; trending coins are old and many are graduated, priced by Jupiter). The coin stays while a trade is open; after its trade completes, or 60 s with no trade, the next youngest trending coin is fed."><input type="checkbox" class="cm-feed" data-feed="trending"/> Trending</label>
-          <label title="The coin pinned on the Mayhem2 page. When Mayhem2 pins another coin the feed follows it; a coin in an open trade stays until the trade closes."><input type="checkbox" class="cm-feed" data-feed="mayhem2"/> Mayhem2</label>
+          <label title="The youngest coin on the Mayhem2 page list whose State is active (not the pin). A watched coin stays until its trade completes or Mixed idle s passes with no trade; a coin in an open trade stays until the trade closes."><input type="checkbox" class="cm-feed" data-feed="mayhem2"/> Mayhem2</label>
         </span>
         <label>Pinned mints <input class="cm-mints" id="cmMints" placeholder="mint mint …"/></label>
         <label title="Pinned coins only: they buy on the chart's ▲ BUY. Once the whole trade is at least this % up after fees, it rides the run of green candles and sells on the first red while still in profit (never at a loss).">Pinned profit % <input class="cm-in" id="cmPinProfit" type="number" step="0.1" min="0.1"/></label>
@@ -4594,7 +4594,7 @@ document.addEventListener('change', e=>{
   const f=e.target.dataset.feed;
   if(!e.target.checked){ e.target.checked=true; return; }       // one feed is always on
   document.querySelectorAll('.cm-feed').forEach(b=>{ b.checked=(b.dataset.feed===f); });
-  cmPost({auto_follow:f}, f==='mixed'?'Feed: Mixed — New, then Movers, then Trending (youngest of each)':f==='new'?'Feed: New only (youngest new coin)':f==='movers'?'Feed: Movers only (youngest mover)':f==='trending'?'Feed: Trending only (youngest trending coin)':f==='mayhem2'?'Feed: Mayhem2 — the coin pinned on the Mayhem2 page':'Feed: Mayhem board');
+  cmPost({auto_follow:f}, f==='mixed'?'Feed: Mixed — New, then Movers, then Trending (youngest of each)':f==='new'?'Feed: New only (youngest new coin)':f==='movers'?'Feed: Movers only (youngest mover)':f==='trending'?'Feed: Trending only (youngest trending coin)':f==='mayhem2'?'Feed: Mayhem2 — the youngest active coin on the Mayhem2 list':'Feed: Mayhem board');
 });
 document.getElementById('cmApply').addEventListener('click',()=>{
   const mints=document.getElementById('cmMints').value.trim();

@@ -970,7 +970,7 @@ class CandleMomo:
         if origin == "auto":
             return "Candles (Mayhem board)"
         if origin == "mayhem2":
-            return "Candles (Mayhem2 pin)"
+            return "Candles (Mayhem2)"
         if origin == "manual":
             return "Candles (pinned)"
         src = self.support_source()
@@ -1747,23 +1747,34 @@ class CandleMomo:
                     self._mx_left[m] = time.time()        # handed over: not picked again for 5 minutes
                     self._mx_since.pop(m, None)
         elif self.follow() == "mayhem2" and not cfg.whitelist_only:
-            # Feed "Mayhem2" (user 2026-12-06): the coin pinned on the Mayhem2 page is the feed; when Mayhem2 pins
-            # another coin the feed follows (a held coin stays until its trade closes). Reuse same coin / Swing
-            # trades decide whether a coin Candles already traded is fed again.
+            # Feed "Mayhem2" (user 2026-12-07, was the Mayhem2 pin): the youngest coin on the Mayhem2 page's list
+            # whose State is "active" (`mayhem2.active_list`). Flat: a younger active coin replaces the feed; a
+            # held / busy coin stays until its trade closes. Reuse same coin / Swing trades decide whether a coin
+            # Candles already traded is fed again.
             try:
                 from src.signal.mayhem2 import get_engine as _m2
-                pin = dict(_m2().pin or {})
+                eng = _m2()
+                eng.boards_wanted()
+                cands = eng.active_list()
             except Exception:
-                pin = {}
-            m = str(pin.get("mint") or "")
+                cands = []
             busy_now = self.trading()
-            if (m and m not in cfg.blacklist and m not in self.unusable
-                    and ((cfg.reuse_coin and not self.swing_on()) or m not in self.traded or self.swing_left(m))
-                    and not (busy_now and m not in busy_now and cfg.rule == "pro_hold")):
-                want.setdefault(m, {"origin": "mayhem2", "row": {"t": pin.get("symbol") or m[:6]}})
-                if m in self.feeds:
-                    self.feeds[m].symbol = str(pin.get("symbol") or self.feeds[m].symbol)
-                    self.feeds[m].age = float(pin.get("age0") or 0) + time.time() - float(pin.get("ts") or time.time())
+            okm = lambda m: (m and m not in cfg.blacklist and m not in self.unusable
+                             and ((cfg.reuse_coin and not self.swing_on()) or m not in self.traded
+                                  or self.swing_left(m)))
+            if not (busy_now and cfg.rule == "pro_hold"):
+                now = time.time()
+                # the coin already watched stays while it is still active on the list, not traded and not idle
+                # (mixed_idle_s since it was fed); else the list's youngest active coin
+                keep = [r for r in cands if str(r.get("m") or "") in self.feeds
+                        and self.feeds[str(r["m"])].origin == "mayhem2" and okm(str(r["m"]))
+                        and now - self.feeds[str(r["m"])].added < cfg.mixed_idle_s]
+                for r in keep or [r for r in cands if okm(str(r.get("m") or ""))]:
+                    m = str(r["m"])
+                    want.setdefault(m, {"origin": "mayhem2", "row": dict(r, t=r.get("t") or m[:6])})
+                    if m in self.feeds:
+                        self.feeds[m].age = float(r.get("_age") or 0)
+                    break
         elif self.follow() == "mayhem_board" and not cfg.whitelist_only:
             now = time.time()
             for r in rows:
@@ -1801,7 +1812,8 @@ class CandleMomo:
                 r0 = info.get("row") or state.get(mint) or {}
                 what = info["origin"]
                 if what == "mayhem2":
-                    what = "the coin pinned on the Mayhem2 page"
+                    what = (f"youngest active coin on the Mayhem2 list, age {float(r0.get('_age') or 0):.0f}s"
+                            f"{' · ' + str(r0.get('_grp')) if r0.get('_grp') else ''}")
                 elif what.startswith("mixed-") and self.follow() == what[6:]:
                     what = f"{what[6:].title()} board's youngest, age {float(r0.get('_age') or 0):.0f}s"
                 elif what.startswith("mixed-"):
@@ -4071,6 +4083,8 @@ class CandleMomo:
         if (f is not None and f.origin == "auto" and self.follow() == "mayhem_board"
                 and not self.support_source()):
             return False
+        if f is not None and f.origin == "mayhem2" and self.follow() == "mayhem2" and not self.support_source():
+            return False          # Mayhem2 feed = coins whose Mayhem state is active: Mayhem coins by choice (2026-12-07)
         if self.support_source() == "mayhem":
             return False          # MayhemMode only has Mayhem coins: choosing it means trading them (user 2026-11-14)
         return True

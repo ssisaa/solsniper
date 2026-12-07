@@ -135,6 +135,13 @@ stays until its trade closes (pro_hold: no second coin). Reuse same coin / Swing
 Skip Mayhem coins still applies (Mayhem_Mode-feed pins are Mayhem coins). Origin "mayhem2", Mode "Candles (Mayhem2 pin)";
 feed age from the pin (`age0` + time since). The "only OK" drop applies too.
 
+**Candles Mayhem2 feed = youngest ACTIVE coin (2026-12-07, user's request)**: replaces the pin rule below. The feed
+is the youngest coin on the Mayhem2 page list (`mayhem2.active_list()` = `candidates()`, pump only) whose State reads
+"active" (rows with no state / paused are skipped); the watched coin stays while still active and untraded for
+`mixed_idle_s`, a held coin until its trade closes, then the youngest active again. Candles calls `boards_wanted()` on
+every pick so Mayhem2 keeps reading its boards (reads only) even when Mayhem2 is off and its page closed. Skip Mayhem
+coins does not apply to it (active = Mayhem coin by choice). Mode column "Candles (Mayhem2)".
+
 **Logs stream on a second free node (2026-12-06, user's request)**: after the 19:48 restart api.mainnet-beta refused the
 RPC-logs WebSocket with HTTP 429 on every try (10 → 60 s back-off), so no coin had stream trades: every feed was FALLBACK
 (pump_rest) / STALE and the "only OK" rule dropped each one after 5 s (grunt, ZAZU, QPANIC …). `caller_stream.RPC_WSS_LIST`

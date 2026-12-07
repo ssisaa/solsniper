@@ -725,27 +725,31 @@ def test_new_and_movers_feeds_take_only_their_board():
         assert list(e.feeds) == [second]
 
 
-def test_mayhem2_feed_follows_the_mayhem2_pin(monkeypatch):
-    """user 2026-12-06: Feed "Mayhem2" = the coin pinned on the Mayhem2 page; a new pin replaces it when flat."""
+def test_mayhem2_feed_takes_youngest_active_coin(monkeypatch):
+    """user 2026-12-07: Feed "Mayhem2" = the youngest coin on the Mayhem2 list whose State is active (not the
+    pin); it stays while held or until mixed_idle_s, then the youngest active coin again."""
     from src.signal import mayhem2 as M2
     m2 = M2.get_engine()
-    old = m2.pin
-    try:
-        e = _eng()
-        e.cfg.auto_follow = "mayhem2"
-        e.cfg.rule = "pro_hold"
-        m2.pin = {"mint": "PINApump", "symbol": "PINA", "ts": time.time(), "age0": 4}
-        e._pick([])
-        assert list(e.feeds) == ["PINApump"] and e._src_label("PINApump") == "Candles (Mayhem2 pin)"
-        m2.pin = {"mint": "PINBpump", "symbol": "PINB", "ts": time.time(), "age0": 1}
-        e.positions["PINApump"] = {"mint": "PINApump"}
-        e._pick([])
-        assert list(e.feeds) == ["PINApump"]                  # trade open: the held coin stays, no second coin
-        e.positions.clear()
-        e._pick([])
-        assert list(e.feeds) == ["PINBpump"]
-        m2.pin = None
-        e._pick([])
-        assert not e.feeds
-    finally:
-        m2.pin = old
+    rows = [{"m": "OLDApump", "t": "OLDA", "pg": "pump", "_age": 30.0, "_grp": "new"},
+            {"m": "NOSTpump", "t": "NOST", "pg": "pump", "_age": 5.0, "_grp": "new"},          # no state: skipped
+            {"m": "PAUSpump", "t": "PAUS", "pg": "pump", "_age": 3.0, "_grp": "new", "ms": "paused"},
+            {"m": "ACTApump", "t": "ACTA", "pg": "pump", "_age": 12.0, "_grp": "new", "ms": "active"},
+            {"m": "ACTBpump", "t": "ACTB", "pg": "pump", "_age": 40.0, "_grp": "movers", "ms": "active"}]
+    monkeypatch.setattr(m2, "candidates", lambda: [dict(r) for r in rows])
+    e = _eng()
+    e.cfg.auto_follow = "mayhem2"
+    e.cfg.rule = "pro_hold"
+    e._pick([])
+    assert list(e.feeds) == ["ACTApump"] and e._src_label("ACTApump") == "Candles (Mayhem2)"
+    assert m2.boards_wanted_at > time.time() - 5
+    assert e._avoid_mayhem_for(e.feeds["ACTApump"]) is False
+    rows.append({"m": "ACTCpump", "t": "ACTC", "pg": "pump", "_age": 1.0, "_grp": "new", "ms": "active"})
+    e._pick([])
+    assert list(e.feeds) == ["ACTApump"]                       # watched coin kept until idle
+    e.positions["ACTApump"] = {"mint": "ACTApump"}
+    e.feeds["ACTApump"].added -= 1000
+    e._pick([])
+    assert list(e.feeds) == ["ACTApump"]                       # held: stays, no second coin
+    e.positions.clear()
+    e._pick([])
+    assert list(e.feeds) == ["ACTCpump"]                       # idle: the youngest active coin

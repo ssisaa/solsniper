@@ -150,6 +150,7 @@ class Mayhem2:
         self.signals: deque = deque(maxlen=30)         # pinned coin's Mayhem_Mode trades, newest first
         self.notes: deque = deque(maxlen=200)
         self.view_at = 0.0
+        self.boards_wanted_at = 0.0                    # Candles' Mayhem2 feed reads this list (boards_wanted)
         self.want = ""                                  # newest signal side on the pin: buy / sell
         self.want_at = 0.0
         self.busy = ""                                  # "buy" while a buy is in flight
@@ -336,9 +337,14 @@ class Mayhem2:
             self.board_at = max(self.mixed_at.values() or [0.0])
             self.board_err = "; ".join(errs)
 
+    def boards_wanted(self) -> None:
+        """Candles' Mayhem2 feed (user 2026-12-07) takes its coin from this page's list: keep the boards read
+        while it asks (every Candles pick), even with Mayhem2 off and its page closed. Reads only, no trading."""
+        self.boards_wanted_at = time.time()
+
     async def _board_loop(self) -> None:
         while True:
-            if not self.active():
+            if not self.active() and time.time() - self.boards_wanted_at > 10:
                 await asyncio.sleep(0.5)
                 continue
             t0 = time.time()
@@ -461,6 +467,24 @@ class Mayhem2:
                 continue
             out.append(dict(r, _age=age))
         out.sort(key=lambda r: r["_age"])
+        return out
+
+    def active_list(self) -> List[Dict[str, Any]]:
+        """The coins on this page's list whose State reads "active" (pump coins only), youngest first over all
+        boards — Candles' Mayhem2 feed takes the first one it may trade (user 2026-12-07)."""
+        with self.lock:
+            states = dict(self.state)
+        out, seen = [], set()
+        for r in self.candidates():
+            mint = str(r.get("m") or "")
+            if not mint or mint in seen or str(r.get("pg") or "") != "pump":
+                continue
+            st = str((states.get(mint) or {}).get("state") or r.get("ms") or "").lower()
+            if st != "active":
+                continue
+            seen.add(mint)
+            out.append(r)
+        out.sort(key=lambda r: float(r.get("_age") or 0))
         return out
 
     async def _pos_loop(self) -> None:
