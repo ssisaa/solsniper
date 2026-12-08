@@ -135,6 +135,14 @@ stays until its trade closes (pro_hold: no second coin). Reuse same coin / Swing
 Skip Mayhem coins still applies (Mayhem_Mode-feed pins are Mayhem coins). Origin "mayhem2", Mode "Candles (Mayhem2 pin)";
 feed age from the pin (`age0` + time since). The "only OK" drop applies too.
 
+**Paper sell priced at the decision (2026-12-08, user's request "sell at lightning speed")**: measured on 12 take-profit
+sells: signal → booked 0.57–0.84 s, the price moved −10 % … +83 % in that time (GrQcXp signal +22 % trade, booked +2.3 %;
+3fVWjb +17 % → +160 %). `_paper_sell` built the sell tx (`pump_sell_tx`, RPC, 100–390 ms) BEFORE the first price read and
+started `fill_lag_ms` after the build. Now the build runs alongside (`build` task, awaited before booking), the first
+price is read at once and the fill is priced `fill_lag_ms` (450) after the signal's `seen`. The 450 ms stays: it models a
+real sell landing on Solana (~one block); lowering it would only make paper look faster than Live. Live path unchanged
+(`_live_sell` → `manager.kick_now`); a pre-built / pre-signed sell kept ready while holding is the remaining lever (not built).
+
 **Pump mints only + numHolders guard (2026-12-07, user's request)**: (1) every Candles board feed (Mayhem board, New,
 Movers, Trending, Mixed, Mayhem2) takes only mints that start or end with "pump" — the 2026-11-27 "lp / pg is pump"
 exception is removed. (2) `HOLDERS_URL` = advanced-indexer `in-memory-coin/<mint>` (`numHolders`, also `mayhemState`).

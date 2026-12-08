@@ -3094,10 +3094,14 @@ class CandleMomo:
         ratio = cfg.sell_ratio if sig and not paused else 1.0
         part = int(pos["tokens"] * ratio)
         signed = "" if book_at is None else "booked"
+        build = None
         if part > 0 and book_at is None:          # a booked loss reads nothing (300 at once after a restart)
-            signed, _m, _e = await PC.pump_sell_tx(mint, part, slippage_bps=cfg.max_slippage_bps, quiet=True)
-        sent = time.time()
-        lat = (sent - sig["seen"]) * 1000.0 if sig and sig.get("seen") and "candleTs" in sig else None
+            # The sell tx is built alongside, not before the price reads (user 2026-12-08: the build took 100-390 ms
+            # and the price moved before the "send"): the price is read at the decision and fill_lag_ms after it.
+            build = asyncio.ensure_future(PC.pump_sell_tx(mint, part, slippage_bps=cfg.max_slippage_bps, quiet=True))
+        sent = float(sig.get("seen") or time.time()) if sig and "candleTs" in sig else time.time()
+        sent = min(sent, time.time())
+        lat = (time.time() - sig["seen"]) * 1000.0 if sig and sig.get("seen") and "candleTs" in sig else None
         if lat is not None:
             self.lat_ms.append(lat)
         if book_at is not None:
@@ -3153,6 +3157,11 @@ class CandleMomo:
                     bps1 = 0
                     c0 = c1 = {"chart": True}
                     why = f"{why} — priced from the chart (the curve read failed: RPC busy)"
+        if build is not None:
+            try:
+                signed = (await build)[0]
+            except Exception:
+                signed = ""
         if self.positions.get(mint) is not pos:
             # booked meanwhile by another sell of the same coin (Pete 2026-11-28: the 7th failed Max hold sell set
             # the trade aside, and a Max hold sell still waiting on its price read then booked it a second time)

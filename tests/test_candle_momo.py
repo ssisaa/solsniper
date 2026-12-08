@@ -1830,3 +1830,33 @@ def test_no_buy_and_sell_off_when_num_holders_is_zero(monkeypatch):
     _a.run(go())
     assert sold and sold[0][0] == "Hpump" and "numHolders 0" in sold[0][1]
     assert len(sold) == 1                                # closing set: sold once
+
+
+def test_paper_sell_prices_at_the_decision_not_after_the_build(monkeypatch, tmp_path):
+    """user 2026-12-08: the sell tx build (100-390 ms) ran before the price reads; now it runs alongside, so the
+    first price is read at once and the fill fill_lag_ms after the signal was seen."""
+    import asyncio as _a
+    import time as _t
+    from src.execution import pump_curve as PC
+    from src.signal import candle_momo as CM
+    e = CM.CandleMomo()
+    e.store = Store(str(tmp_path / "e.sqlite"), str(tmp_path / "e.jsonl"))
+    e.cfg.fill_lag_ms = 100
+    reads = []
+
+    async def build(*a, **k):
+        await _a.sleep(0.4)
+        return "signed", None, None
+    monkeypatch.setattr(PC, "pump_sell_tx", build)
+
+    async def curve(mint):
+        reads.append(_t.time())
+        return {"virtual_token": 1e15, "virtual_sol": 3e10}, 100, ""
+    monkeypatch.setattr(e, "_curve", curve)
+    e.positions["M"] = {"mint": "M", "mode": "paper", "tokens": 1000.0, "entry_sol": 0.005, "entry_ts": _t.time() - 30,
+                        "symbol": "S", "lots": [{"n": 1}], "entry_signal": "b"}
+    t0 = _t.time()
+    _a.run(e._paper_sell({"id": "x", "mint": "M", "side": "SELL", "seen": t0, "symbol": "S"}, "tp"))
+    assert len(reads) == 2
+    assert reads[0] - t0 < 0.05                        # first price at the decision, not after the 0.4 s build
+    assert 0.09 <= reads[1] - t0 < 0.2                 # fill priced fill_lag_ms after the signal
