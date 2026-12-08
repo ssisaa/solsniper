@@ -1860,3 +1860,33 @@ def test_paper_sell_prices_at_the_decision_not_after_the_build(monkeypatch, tmp_
     assert len(reads) == 2
     assert reads[0] - t0 < 0.05                        # first price at the decision, not after the 0.4 s build
     assert 0.09 <= reads[1] - t0 < 0.2                 # fill priced fill_lag_ms after the signal
+
+
+def test_pause_signs_recorder_writes_pump_coin_figures(monkeypatch, tmp_path):
+    """user 2026-12-08: one line per in-memory-coin read of a held coin (pump's figures + the trade's value),
+    a paused coin is still read SIGN_AFTER_PAUSE_S."""
+    import asyncio as _a
+    import json as _j
+    import time as _t
+    from src.signal import candle_momo as CM
+    e = CM.CandleMomo()
+    e._sign_path = str(tmp_path / "signs.jsonl")
+    monkeypatch.setattr(CM, "HOLDERS_EVERY_S", 0.01)
+
+    async def rd(mint):
+        e._coin_body[mint] = (_t.time(), {"numHolders": 5, "mayhemState": "active", "mayhemBotCoinSupplied": -1.3,
+                                          "buyCount": 9, "name": "skip me"})
+        e._holders[mint] = (_t.time(), 5)
+        return 5
+    monkeypatch.setattr(e, "_read_holders", rd)
+    e.positions["Spump"] = {"mint": "Spump", "mode": "paper", "symbol": "S", "entry_ts": _t.time() - 4,
+                            "entry_sol": 0.005, "value_sol": 0.0055, "upct": 8.0, "paused_at": _t.time()}
+
+    async def go():
+        t = _a.ensure_future(e._holders_loop())
+        await _a.sleep(0.08)
+        t.cancel()
+    _a.run(go())
+    rows = [_j.loads(l) for l in open(e._sign_path)]
+    assert rows and rows[0]["paused"] is True and rows[0]["upct"] == 8.0
+    assert rows[0]["coin"] == {"numHolders": 5, "mayhemState": "active", "mayhemBotCoinSupplied": -1.3, "buyCount": 9}

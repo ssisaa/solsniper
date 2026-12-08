@@ -67,6 +67,11 @@ DEGRADED_SKIP_S = 600.0      # ... and not picked again for this long
 HOLDERS_URL = "https://advanced-indexer.pump.fun/in-memory-coin/{mint}"   # numHolders (user 2026-12-07)
 HOLDERS_EVERY_S = 1.0         # held coins + watched feed: numHolders read this often
 HOLDERS_FRESH_S = 3.0         # a numHolders read older than this is not used
+SIGN_AFTER_PAUSE_S = 10.0     # pause-signs recorder: a paused coin is still read this long
+SIGN_FIELDS = ("mayhemState", "mayhemMode", "isMayhemMode", "mayhemBotCoinSupplied", "numHolders", "buyCount",
+               "sellCount", "txCount", "volumeSol", "marketCapUsd", "athMarketCapUsd", "progress", "top10HoldersPercent",
+               "devHoldingsPercent", "sniperCount", "snipersOwnedPercent", "bundlerOwnedPercentageV2", "numKolsTraded",
+               "isCurrentlyLive", "numLiveParticipants", "creationTime", "isBanned")
 TRENDING_CHECK_S = 300.0      # a held Trending-feed coin is looked up on pump's Trending board this often (user 2026-11-29)
 SELL_FAILS_SET_ASIDE = 7       # paper sells in a row that could not read the price -> Unsold Coins (user 2026-11-18: 3, then 7)
 UNSOLD_RETRY_S = 3600.0        # the Unsold Coins page re-reads a paper coin's price this long (every 10 s; user 2026-11-18: 1 h)
@@ -243,6 +248,8 @@ class CandleMomo:
         self._degraded_out: Dict[str, float] = {}   # mint -> when it was dropped as DEGRADED (in unusable for a while)
         self._holders: Dict[str, Tuple[float, int]] = {}   # mint -> (read at, numHolders)
         self._holders_live = False                          # True once start() ran: buys may read numHolders
+        self._coin_body: Dict[str, Tuple[float, Dict[str, Any]]] = {}   # mint -> (read at, in-memory-coin body)
+        self._sign_paused: Dict[str, float] = {}            # mint -> when it was first seen paused (keep recording 10 s)
         self.alerted: Dict[str, float] = {}
         self.loop: Optional[asyncio.AbstractEventLoop] = None
         self.manager = None
@@ -3264,6 +3271,8 @@ class CandleMomo:
             body = await asyncio.to_thread(mayhem2_get, HOLDERS_URL.format(mint=mint), "mayhem2candleholders", 1.5)
         except Exception:
             return None
+        if isinstance(body, dict):
+            self._coin_body[mint] = (time.time(), body)
         if not isinstance(body, dict) or body.get("numHolders") is None:
             return None
         try:
@@ -3287,19 +3296,59 @@ class CandleMomo:
             return n
         return await self._read_holders(mint)
 
+    def _sign_rec(self, mint: str, pos: Dict[str, Any]) -> None:
+        """Pause-signs recorder (user 2026-12-08): one line per in-memory-coin read of a held coin in
+        logs/pause_signs.jsonl — seconds held, the trade's value, Candles' paused flag and pump's coin figures (Mayhem
+        state, the Mayhem bot's coin supply, buy / sell counts, holders, top-10 share …). Read later against the closed
+        trades to look for a figure that moves before pump pauses a coin. Never raises; rolls over at 50 MB."""
+        try:
+            hit = self._coin_body.get(mint)
+            if not hit or time.time() - hit[0] > HOLDERS_FRESH_S:
+                return
+            now, body = time.time(), hit[1]
+            row = {"ts": round(now, 2), "read_at": round(hit[0], 2), "mint": mint, "symbol": pos.get("symbol"),
+                   "mode": pos.get("mode"), "held_s": round(now - float(pos.get("entry_ts") or now), 1),
+                   "lots": len(pos.get("lots") or []) or 1, "entry_sol": pos.get("entry_sol"),
+                   "value_sol": pos.get("value_sol"), "upct": pos.get("upct"),
+                   "paused": bool(pos.get("paused_at")),
+                   "coin": {k: body.get(k) for k in SIGN_FIELDS if k in body}}
+            path = getattr(self, "_sign_path", None) or (
+                "" if "PYTEST_CURRENT_TEST" in os.environ else os.path.join("logs", "pause_signs.jsonl"))
+            if not path:
+                return
+            try:
+                if os.path.getsize(path) > 50_000_000:
+                    os.replace(path, path + ".1")
+            except OSError:
+                pass
+            with open(path, "a") as fh:
+                fh.write(json.dumps(row) + "\n")
+        except Exception:
+            log.debug("pause signs record failed", exc_info=True)
+
     async def _holders_loop(self) -> None:
         """Every HOLDERS_EVERY_S read numHolders of the held coins and the watched feed(s). A held coin whose
         numHolders reads 0 is sold off at once (paper and live; not while paused — it can't be sold)."""
         while True:
             await asyncio.sleep(HOLDERS_EVERY_S)
             try:
-                held = [m for m, p in list(self.positions.items()) if not p.get("paused_at")]
+                now = time.time()
+                for m, p in list(self.positions.items()):
+                    if p.get("paused_at"):
+                        self._sign_paused.setdefault(m, now)
+                # paused coins are read 10 s more so the record shows pump's figures around the pause
+                held = [m for m, p in list(self.positions.items())
+                        if not p.get("paused_at") or now - self._sign_paused.get(m, now) <= SIGN_AFTER_PAUSE_S]
                 watch = [m for m in list(self.feeds) if m not in self.positions][:2]
                 for m in held + watch:
                     await self._read_holders(m)
+                for m in held:
+                    if m in self.positions:
+                        self._sign_rec(m, self.positions[m])
                 keep = set(self.positions) | set(self.feeds)
-                for m in [m for m in self._holders if m not in keep]:
-                    self._holders.pop(m, None)
+                for d in (self._holders, self._coin_body, self._sign_paused):
+                    for m in [m for m in d if m not in keep]:
+                        d.pop(m, None)
                 for m in held:
                     pos = self.positions.get(m)
                     if (pos is None or self.holders(m) != 0 or pos.get("closing") or m in self.busy

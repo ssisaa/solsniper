@@ -135,6 +135,16 @@ stays until its trade closes (pro_hold: no second coin). Reuse same coin / Swing
 Skip Mayhem coins still applies (Mayhem_Mode-feed pins are Mayhem coins). Origin "mayhem2", Mode "Candles (Mayhem2 pin)";
 feed age from the pin (`age0` + time since). The "only OK" drop applies too.
 
+**Pause review + pause-signs recorder (2026-12-08, user's request)**: Mayhem2-feed paper run 02:41–10:38, 401 trades:
+take profit 254 +0.49 SOL (avg +0.0019), paused 146 −0.84 (avg −0.0058), total −0.35; break-even needs ~75 % wins at this
+payoff (63.5 %). Paused coins are already ~−80 % (median) ≥ 5 s before the pause — one cliff drop — so stops fail: tested
+on the trades, a stop at −10…−50 % gave −0.36…−0.42, a time stop 3–30 s −0.38…−0.44, both worse; age / dip below high /
+candle size at the buy do not separate paused coins (33–57 % paused in every bucket). 2-lot trades: 63 % paused vs 34 %,
+−0.22 of the −0.35 (Max lots 1 offered, not set). Built: `_sign_rec` writes one line per in-memory-coin read of a held
+coin (every 1 s; a paused coin 10 s more, `SIGN_AFTER_PAUSE_S`) to `logs/pause_signs.jsonl` — held_s, value / upct,
+Candles' paused flag, pump's `SIGN_FIELDS` (mayhemState, mayhemBotCoinSupplied, buy / sell counts, numHolders, top-10 …).
+Next: after a day, compare paused vs take-profit trades for a figure that moves before the pause. Not analysed yet.
+
 **Paper sell priced at the decision (2026-12-08, user's request "sell at lightning speed")**: measured on 12 take-profit
 sells: signal → booked 0.57–0.84 s, the price moved −10 % … +83 % in that time (GrQcXp signal +22 % trade, booked +2.3 %;
 3fVWjb +17 % → +160 %). `_paper_sell` built the sell tx (`pump_sell_tx`, RPC, 100–390 ms) BEFORE the first price read and
