@@ -1890,3 +1890,31 @@ def test_pause_signs_recorder_writes_pump_coin_figures(monkeypatch, tmp_path):
     rows = [_j.loads(l) for l in open(e._sign_path)]
     assert rows and rows[0]["paused"] is True and rows[0]["upct"] == 8.0
     assert rows[0]["coin"] == {"numHolders": 5, "mayhemState": "active", "mayhemBotCoinSupplied": -1.3, "buyCount": 9}
+
+
+def test_paper_sell_of_jupiter_coin_skips_a_stale_cached_quote(monkeypatch, tmp_path):
+    """STC 2026-12-11: every paper sell got the same 45 s-cached Jupiter quote (0.00934 < break-even) while the chart
+    rose; a quote older than JUP_FRESH_S is replaced by the chart price now."""
+    import asyncio as _a
+    import time as _t
+    from src.signal import candle_momo as CM
+    e = CM.CandleMomo()
+    e.store = Store(str(tmp_path / "e.sqlite"), str(tmp_path / "e.jsonl"))
+    e.cfg.fill_lag_ms = 0
+
+    async def curve(mint):
+        return None, 0, "graduated"
+    monkeypatch.setattr(e, "_curve", curve)
+    monkeypatch.setattr(e, "_jup", lambda: object())
+
+    async def q(jup, mint, raw):
+        return 0.00934
+    monkeypatch.setattr(CM.CandleMomo, "_jup_quote_sell", staticmethod(q))
+    monkeypatch.setattr(CM.CandleMomo, "_jup_quote_time", staticmethod(lambda jup, mint, raw: _t.time() - 30))
+    monkeypatch.setattr(e, "live_reading", lambda mint: (0.0110, 0.0009, 9.0))
+    e.positions["M"] = {"mint": "M", "mode": "paper", "tokens": 1000.0, "entry_sol": 0.010, "entry_ts": _t.time() - 5,
+                        "symbol": "STC", "lots": [{"n": 1}, {"n": 2}], "entry_signal": "b"}
+    _a.run(e._paper_sell({"id": "x", "mint": "M", "side": "SELL", "seen": _t.time(), "symbol": "STC", "manual": True},
+                         "take profit"))
+    t = [t for t in e.store.trades(10) if t["mint"] == "M"][0]
+    assert abs(t["exit_sol"] - 0.0110) < 1e-9 and "priced from the chart" in t["why"]

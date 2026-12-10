@@ -135,6 +135,13 @@ stays until its trade closes (pro_hold: no second coin). Reuse same coin / Swing
 Skip Mayhem coins still applies (Mayhem_Mode-feed pins are Mayhem coins). Origin "mayhem2", Mode "Candles (Mayhem2 pin)";
 feed age from the pin (`age0` + time since). The "only OK" drop applies too.
 
+**Paper sell of a Jupiter-priced coin used a 45 s-old quote (2026-12-11, user's request)**: STC (Movers, graduated) 2 lots,
+take profit fired 17 times 02:36:35–02:37:01 at +3…+12.6 % but every try was refused BELOW_BREAKEVEN "would get 0.00934"
+— the same figure each time: `_paper_sell` asks Jupiter as a background quote, cached `BG_CACHE_S` 45 s (one real quote
+at 02:36:38), so the price never moved; Max hold sold it at −6.8 %. Now a quote older than `JUP_FRESH_S` 2 s
+(`_jup_quote_time`) is replaced by `live_reading()` (chart price × impact) at the decision and at the fill; reason "…
+priced from the chart (Jupiter's quote was cached …)". Live sells don't read a quote (unchanged).
+
 **Pause review + pause-signs recorder (2026-12-08, user's request)**: Mayhem2-feed paper run 02:41–10:38, 401 trades:
 take profit 254 +0.49 SOL (avg +0.0019), paused 146 −0.84 (avg −0.0058), total −0.35; break-even needs ~75 % wins at this
 payoff (63.5 %). Paused coins are already ~−80 % (median) ≥ 5 s before the pause — one cliff drop — so stops fail: tested

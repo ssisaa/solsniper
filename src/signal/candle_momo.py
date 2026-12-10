@@ -67,6 +67,7 @@ DEGRADED_SKIP_S = 600.0      # ... and not picked again for this long
 HOLDERS_URL = "https://advanced-indexer.pump.fun/in-memory-coin/{mint}"   # numHolders (user 2026-12-07)
 HOLDERS_EVERY_S = 1.0         # held coins + watched feed: numHolders read this often
 HOLDERS_FRESH_S = 3.0         # a numHolders read older than this is not used
+JUP_FRESH_S = 2.0             # paper sell: a Jupiter quote older than this is replaced by the chart price now
 SIGN_AFTER_PAUSE_S = 10.0     # pause-signs recorder: a paused coin is still read this long
 SIGN_FIELDS = ("mayhemState", "mayhemMode", "isMayhemMode", "mayhemBotCoinSupplied", "numHolders", "buyCount",
                "sellCount", "txCount", "volumeSol", "marketCapUsd", "athMarketCapUsd", "progress", "top10HoldersPercent",
@@ -3124,9 +3125,25 @@ class CandleMomo:
             pass
         elif jup is not None and part > 0:
             # graduated coin: Jupiter quotes (pool fee inside), at send and fill_lag_ms later
-            q0 = await self._jup_quote_sell(jup, mint, part)
+            share_j = part / pos["tokens"] if pos["tokens"] else 1.0
+            stale_n = 0
+
+            def _fresh(q):
+                # A background Jupiter quote can come from a cache up to 45 s old (STC 2026-12-11: 17 sells in 25 s
+                # all "would get 0.00934" while the chart rose +10 %): older than JUP_FRESH_S -> the chart price now.
+                nonlocal stale_n
+                if not q or time.time() - self._jup_quote_time(jup, mint, part) <= JUP_FRESH_S:
+                    return q
+                lv = self.live_reading(mint)
+                if lv is not None and lv[0] > 0:
+                    stale_n += 1
+                    return lv[0] * share_j
+                return q
+            q0 = _fresh(await self._jup_quote_sell(jup, mint, part))
             await asyncio.sleep(max(0.0, cfg.fill_lag_ms / 1000.0 - (time.time() - sent)))
-            q1 = await self._jup_quote_sell(jup, mint, part)
+            q1 = _fresh(await self._jup_quote_sell(jup, mint, part))
+            if stale_n:
+                why = f"{why} — priced from the chart (Jupiter's quote was cached, older than {JUP_FRESH_S:.0f} s)"
             if not q0 and not q1:
                 # The background Jupiter limiter often skips the quote (NSA 2026-11-18: 7 "price unreadable" while
                 # the value loop priced the coin): use the live chart reading, else a value read ≤ 15 s ago
