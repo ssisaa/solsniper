@@ -1013,7 +1013,12 @@ async def run_swap(trader, side: str, mint: str, sol: float = 0.0, raw: int = 0,
                 floor = int(_SELL_FLOOR.get(mint) or 0)
                 got = 0
                 try:
-                    q = await asyncio.wait_for(trader.jup.quote_token_to_sol(mint, int(raw), slippage_bps=1000), timeout=2.5)
+                    # a FRESH trade quote (trust 2026-12-11: the background quote is cached up to 45 s — every try
+                    # for 13 s read the same 0.005412 under the floor while the coin rose; it sold +20 % 8 s late)
+                    from src.execution.jupiter import SOL_MINT as _SOLM
+                    getattr(trader.jup, "_quote_cache", {}).pop(f"{mint}:{_SOLM}:{int(raw)}:1000", None)
+                    q = await asyncio.wait_for(trader.jup.quote_token_to_sol(mint, int(raw), slippage_bps=1000,
+                                                                             urgent=True), timeout=2.5)
                     got = int(q.out_amount) if q else 0
                 except Exception:
                     got = 0

@@ -49,6 +49,8 @@ def test_lot_on_the_other_chart_is_converted():
     e.feeds["M"] = f
     e.positions["M"] = {"mint": "M", "mode": "paper", "entry_sol": 0.005, "value_src": "jupiter", "impact": 1.0,
                         "lots": [{"n": 1, "sol": 0.005, "px": 100.0, "src": "pump_rest"}]}
+    assert e.live_reading("M") is None            # 2026-12-11: other chart's lot, not confirmed by a real read yet
+    e.positions["M"]["chart_ok"] = _t.time()      # the value loop confirmed the converted reading
     v, _u, pct = e.live_reading("M")
     assert 9.0 < pct < 10.0
 

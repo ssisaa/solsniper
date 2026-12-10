@@ -135,6 +135,19 @@ stays until its trade closes (pro_hold: no second coin). Reuse same coin / Swing
 Skip Mayhem coins still applies (Mayhem_Mode-feed pins are Mayhem coins). Origin "mayhem2", Mode "Candles (Mayhem2 pin)";
 feed age from the pin (`age0` + time since). The "only OK" drop applies too.
 
+**LIVE: wrong +977.9 % take profit, floor lost, stale floor quote (2026-12-11, user's request)**: (1) FREEMAP (Movers, LIVE)
+lot 1 priced on pump_rest (3.73e-6), the chart then ran on the stream (6.2e-8); the converted reading said +5595 % /
++1033 % one second after the buy while the curve said −16 % (`impact` is clamped 0.2–1.2, so it could not correct it).
+Now `_chart_off(held, f)`: the chart % is not used (fast take profit, `live_reading`) while the value loop saw real value
+/ chart value outside 1/3…3 within `CHART_OFF_S` 10 s (`pos["chart_off"]`, note once), or while a lot priced on the OTHER
+chart has no confirmation (`pos["chart_ok"]`, set when the value loop's real read agrees) in the last 10 s — the value
+loop's real `upct` (≤ 2 s) is used instead. (2) The ~90 floored tries were refused in simulation (no fee), but at 02:49:32
+`_live_sell`'s 10 s window ended and cleared the break-even floor while a lane try kicked at 02:49:31 was still building:
+built without floor (`min_sol` 0.000223), sold 0.004369 (−16 %). The floor now stays until `pos._sell_busy` is False
+(≤ 15 s). (3) trust (graduated, LIVE, chart +6.9 %): every floored sell try 02:52:57–02:53:07 got "quote 0.005412 under
+the floor 0.005653" — `tx_route`'s off-curve floor check used a BACKGROUND Jupiter quote (cached 45 s); it sold +20 % 8 s
+late. The floor check now drops the cached entry and asks an urgent (trade) quote every try.
+
 **Paper sell of a Jupiter-priced coin used a 45 s-old quote (2026-12-11, user's request)**: STC (Movers, graduated) 2 lots,
 take profit fired 17 times 02:36:35–02:37:01 at +3…+12.6 % but every try was refused BELOW_BREAKEVEN "would get 0.00934"
 — the same figure each time: `_paper_sell` asks Jupiter as a background quote, cached `BG_CACHE_S` 45 s (one real quote

@@ -67,6 +67,8 @@ DEGRADED_SKIP_S = 600.0      # ... and not picked again for this long
 HOLDERS_URL = "https://advanced-indexer.pump.fun/in-memory-coin/{mint}"   # numHolders (user 2026-12-07)
 HOLDERS_EVERY_S = 1.0         # held coins + watched feed: numHolders read this often
 HOLDERS_FRESH_S = 3.0         # a numHolders read older than this is not used
+CHART_OFF_LO, CHART_OFF_HI = 1 / 3, 3.0   # real value / chart value outside this = the chart reading is wrong
+CHART_OFF_S = 10.0            # ... and it is not used for this long after the last such read
 JUP_FRESH_S = 2.0             # paper sell: a Jupiter quote older than this is replaced by the chart price now
 SIGN_AFTER_PAUSE_S = 10.0     # pause-signs recorder: a paused coin is still read this long
 SIGN_FIELDS = ("mayhemState", "mayhemMode", "isMayhemMode", "mayhemBotCoinSupplied", "numHolders", "buyCount",
@@ -2196,7 +2198,7 @@ class CandleMomo:
         """Open positions' Value / uPnL / % at the chart's price right now (user 2026-11-17: the table showed a
         Jupiter quote up to 45 s old while the candles moved). None = no usable chart: the value loop's read stays."""
         held, f = self.positions.get(mint), self.feeds.get(mint)
-        if not held or not f or not f.using or held.get("paused_at"):
+        if not held or not f or not f.using or held.get("paused_at") or self._chart_off(held, f):
             return None
         book = f.books.get(f.using)
         if not book or not book.rows or time.time() - (book.rows[-1].t + 1000) / 1000.0 > 15:
@@ -2216,9 +2218,25 @@ class CandleMomo:
             return live[0], live[1], live[2], f"chart · {held.get('value_src') or '—'}"
         return held.get("value_sol"), held.get("upnl_sol"), held.get("upct"), str(held.get("value_src") or "")
 
+    def _chart_off(self, held: Dict[str, Any], f: Optional[Feed] = None) -> bool:
+        """True while the chart's % must not be used (take profit, tables) — the real price reads are used instead:
+        the value loop found the chart reading ≥ 3x off the real price within CHART_OFF_S, or a lot was bought on the
+        other chart (other units) and the value loop has not confirmed the converted reading within CHART_OFF_S."""
+        now = time.time()
+        if now - float(held.get("chart_off") or 0) <= CHART_OFF_S:
+            return True
+        f = f if f is not None else self.feeds.get(str(held.get("mint") or ""))
+        if f is None:
+            return False
+        using = f.using
+        # a lot with no price is priced from this chart at its fill (_lot_px_at_fill): not another chart's units
+        other = any(l.get("src") not in (None, using) and float(l.get("px") or 0) > 0
+                    for l in (held.get("lots") or []) if isinstance(l, dict))
+        return bool(other and now - float(held.get("chart_ok") or 0) > CHART_OFF_S)
+
     def _fast_upct(self, held: Dict[str, Any], f: Feed, price: float) -> Optional[float]:
         """Whole trade % after fees from the chart price (see _chart_value). Falls back to the value loop's fresh read."""
-        cv = self._chart_value(held, f, price)
+        cv = None if self._chart_off(held, f) else self._chart_value(held, f, price)
         if cv is not None:
             return cv[2]
         up = held.get("upct")
@@ -4088,6 +4106,13 @@ class CandleMomo:
                     self.manager.kick_now(pos, "candle_sell")      # the sell did not land: again
                     last_kick = time.time()
         finally:
+            if floored:
+                # FREEMAP 2026-12-11: the 10 s retry window ended and cleared the floor while a lane try kicked a
+                # moment earlier was still building — it was built without the floor and sold at -16 %. The floor
+                # stays until no sell try of this coin is in flight (up to 15 s).
+                t_wait = time.time()
+                while getattr(pos, "_sell_busy", False) and time.time() - t_wait < 15.0:
+                    await asyncio.sleep(0.1)
             pos._candle_selling = 0.0
             if floored:
                 clear_sell_floor(mint)
@@ -4459,7 +4484,20 @@ class CandleMomo:
                             # other chart), before scaling
                             cv = self._chart_value(dict(pos, impact=1.0), fv, px) if fv and px > 0 else None
                             if cv is not None and cv[0] > 0:
-                                pos["impact"] = max(0.2, min(1.2, v / cv[0]))
+                                raw_imp = v / cv[0]
+                                if raw_imp < CHART_OFF_LO or raw_imp > CHART_OFF_HI:
+                                    # the chart reading is far off the real price (FREEMAP 2026-12-11: lot on pump_rest,
+                                    # chart on the stream, a wrong unit ratio -> "+977.9 %" while the curve said
+                                    # -16 %): no take profit / Open positions from the chart until it agrees again
+                                    if not pos.get("chart_off"):
+                                        self.note("warn", f"{pos.get('symbol') or mint[:6]} — the chart reading is "
+                                                  f"{raw_imp:.2f}x the real price; using the real price reads until "
+                                                  "they agree.", mint)
+                                    pos["chart_off"] = time.time()
+                                else:
+                                    pos.pop("chart_off", None)
+                                    pos["chart_ok"] = time.time()
+                                pos["impact"] = max(0.2, min(1.2, raw_imp))
                         except Exception:
                             pass
                         if self.cfg.rule == "pro_hold" and not pos.get("closing") and mint not in self.busy:

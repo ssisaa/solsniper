@@ -1918,3 +1918,21 @@ def test_paper_sell_of_jupiter_coin_skips_a_stale_cached_quote(monkeypatch, tmp_
                          "take profit"))
     t = [t for t in e.store.trades(10) if t["mint"] == "M"][0]
     assert abs(t["exit_sol"] - 0.0110) < 1e-9 and "priced from the chart" in t["why"]
+
+
+def test_chart_reading_far_off_the_real_price_is_not_used():
+    """FREEMAP 2026-12-11: lot on pump_rest, chart on the stream, wrong unit ratio -> "+977.9 %" take profit while
+    the curve said -16 %. A lot from the other chart needs the value loop's confirmation; a marked chart_off is ignored."""
+    import time as _t
+    from src.signal import candle_momo as CM
+    e = CM.CandleMomo()
+    e._network_fee_sol = lambda: 0.0
+    f = CM.Feed("F", 10)
+    f.using = "stream"
+    held = {"mint": "F", "lots": [{"sol": 0.005, "px": 1.0, "src": "pump_rest"}], "upct": -16.0, "value_at": _t.time()}
+    f.ratio_fb = {("stream", "pump_rest"): 0.1}
+    assert e._fast_upct(held, f, 1.0) == -16.0          # unconfirmed other-chart lot: the real read, not +900 %
+    held["chart_ok"] = _t.time()
+    assert e._fast_upct(held, f, 1.0) > 800             # confirmed: the chart's figure is used
+    held["chart_off"] = _t.time()
+    assert e._fast_upct(held, f, 1.0) == -16.0          # value loop saw it far off: the real read again
